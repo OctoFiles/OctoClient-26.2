@@ -1,0 +1,21 @@
+{
+	"key.category.octoclient.main": "OctoClient",
+	"key.octoclient.dashboard": "Open Dashboard",
+	"key.octoclient.cosmetics": "Open Cosmetics",
+	"key.octoclient.hud_editor": "Open HUD Editor",
+	"key.octoclient.free_look_hold": "Free Look (Hold)",
+	"key.octoclient.free_look_toggle": "Free Look (Toggle)",
+	"key.octoclient.free_look_reset": "Reset Free Look View",
+	"key.octoclient.panic": "Panic (Disable All)",
+	"key.skylyrics.toggle": "Toggle Sky Lyrics",
+	"key.skylyrics.earlier": "Show lyrics earlier",
+	"key.skylyrics.later": "Show lyrics later",
+	"key.skylyrics.sync": "Sync lyric line",
+	"menu.octoclient.cosmetics": "Cosmetics",
+	"category.octoclient": "OctoClient",
+	"category.octoclient.free_look": "Free Look",
+	"oneconfig.pagegroup.mods_and_options": "OctoClient",
+	"oneconfig.pagegroup.oneconfig": "OctoClient",
+	"octoclient.page.credits": "Credits",
+	"oneconfig.sidebar.title.options": "OctoClient"
+}

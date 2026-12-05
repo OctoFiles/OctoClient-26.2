@@ -1,0 +1,467 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+	// The OneConfig cosmetics page is real Compose content, so this target compiles Kotlin
+	// with the Compose compiler that matches the bundled Compose runtime.
+	id 'org.jetbrains.kotlin.jvm' version '2.4.21'
+	id 'org.jetbrains.kotlin.plugin.compose' version '2.4.21'
+}
+
+// Per-Minecraft-version dependency pins live in targets/mc-<version>.properties so
+// each release stays isolated. 26.2 is the default target; build another release
+// with -Pmc_target=26.3 (or change mc_target in gradle.properties).
+def mcTarget = (findProperty('mc_target') ?: '26.2').toString()
+def targetFile = file("targets/mc-${mcTarget}.properties")
+if (!targetFile.isFile()) {
+	throw new GradleException("Unknown mc_target '${mcTarget}': ${targetFile} does not exist")
+}
+def targetProps = new Properties()
+targetFile.withInputStream { targetProps.load(it) }
+def tgt = { String key ->
+	def value = targetProps.getProperty(key)
+	if (value == null) {
+		throw new GradleException("${targetFile.name} is missing the '${key}' pin")
+	}
+	value
+}
+
+// 26.2 and 26.3 share this source tree, and the port to 26.3 moved the input and renderer
+// APIs (InputConstants key names, renderpearl packages, SwingAnimation). Building the 26.2
+// target therefore no longer compiles; it needs its own source tree to come back.
+if (mcTarget == '26.2') {
+	logger.warn("mc_target=26.2 is kept for reference only: the sources now target 26.3 APIs.")
+}
+
+// Only the default target keeps the plain file name; other releases get a suffix so
+// both artifacts can sit in build/libs side by side.
+version = project.mod_version + (mcTarget == '26.2' ? '' : "+mc${mcTarget}")
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+	// Add repositories to retrieve artifacts from in here.
+	// You should only use this when depending on other mods because
+	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
+	// for more information about repositories.
+	maven {
+		url = "https://api.modrinth.com/maven"
+	}
+	maven {
+		url = "https://repo.polyfrost.org/releases"
+	}
+	flatDir {
+		dirs "libs"
+	}
+}
+
+// Modrinth's Maven copies publish intermediary-namespace access wideners, which Loom rejects.
+// The release jars downloaded from Modrinth themselves use the official namespace, so use those
+// byte-for-byte for the actual mod runtime. Compile-only module artifacts stay on Polyfrost Maven.
+def officialModsDir = layout.buildDirectory.dir("official-mods")
+def officialOneConfig = files(officialModsDir.map { it.file(tgt('oneConfigFile')) })
+def officialPolyCompose = files(officialModsDir.map { it.file(tgt('polyComposeFile')) })
+
+tasks.register("downloadOfficialOneConfig") {
+	def output = officialModsDir.map { it.file(tgt('oneConfigFile')) }
+	outputs.file(output)
+	doLast {
+		def target = output.get().asFile
+		target.parentFile.mkdirs()
+		new URL(tgt('oneConfigUrl'))
+				.withInputStream { input -> target.withOutputStream { it << input } }
+	}
+}
+
+tasks.register("downloadOfficialPolyCompose") {
+	def output = officialModsDir.map { it.file(tgt('polyComposeFile')) }
+	outputs.file(output)
+	doLast {
+		def target = output.get().asFile
+		target.parentFile.mkdirs()
+		new URL(tgt('polyComposeUrl'))
+				.withInputStream { input -> target.withOutputStream { it << input } }
+	}
+}
+
+officialOneConfig.builtBy(tasks.named("downloadOfficialOneConfig"))
+officialPolyCompose.builtBy(tasks.named("downloadOfficialPolyCompose"))
+
+// The public OneConfig module jars do not re-export Compose. Extract the exact nested
+// runtime jars from the bundled PolyCompose release for compile-only access to the
+// TreeHeaderDecorator and theme-builder types; nothing here is added to the output jar.
+def composeCompileDir = layout.buildDirectory.dir("oneconfig-compose-compile")
+def extractComposeCompile = tasks.register("extractComposeCompile") {
+	dependsOn tasks.named("downloadOfficialPolyCompose")
+	inputs.files(officialPolyCompose)
+	outputs.dir(composeCompileDir)
+	doLast {
+		def output = composeCompileDir.get().asFile
+		output.mkdirs()
+		output.listFiles()?.each { it.delete() }
+		def zip = new java.util.zip.ZipFile(officialPolyCompose.singleFile)
+		try {
+			def entries = zip.entries()
+			while (entries.hasMoreElements()) {
+				def entry = entries.nextElement()
+				if (!entry.name.startsWith("META-INF/jars/") || !entry.name.endsWith(".jar")) continue
+				def target = new File(output, new File(entry.name).name)
+				target.withOutputStream { stream -> zip.getInputStream(entry).withStream { it.transferTo(stream) } }
+			}
+		} finally {
+			zip.close()
+		}
+	}
+}
+def composeCompileJars = fileTree(composeCompileDir) {
+	include "*.jar"
+	builtBy extractComposeCompile
+}
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${mcTarget}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	implementation "net.fabricmc.fabric-api:fabric-api:${tgt('fabricApi')}"
+
+	// OneConfig supplies the unmodified RSHIFT GUI. Compile against the small
+	// module jars from Polyfrost's Maven; bundle the actual Fabric mods below.
+	compileOnly("org.polyfrost.oneconfig:config-impl:${tgt('oneConfigVersion')}") { transitive = false }
+	compileOnly("org.polyfrost.oneconfig:config:${tgt('oneConfigVersion')}") { transitive = false }
+	compileOnly("org.polyfrost.oneconfig:ui:${tgt('oneConfigVersion')}") { transitive = false }
+	compileOnly("org.polyfrost.oneconfig:utils:${tgt('oneConfigVersion')}") { transitive = false }
+	compileOnly("org.polyfrost:polycompose-core:${tgt('polyComposeVersion')}") { transitive = false }
+	compileOnly composeCompileJars
+	compileOnly("org.jetbrains.kotlin:kotlin-stdlib:2.4.21") { transitive = false }
+	implementation "maven.modrinth:fabric-language-kotlin:1.14.2+kotlin.2.4.21"
+	include "maven.modrinth:fabric-language-kotlin:1.14.2+kotlin.2.4.21"
+	implementation officialPolyCompose
+	implementation officialOneConfig
+
+	// Bundle these client-side dependencies so the features work from one jar.
+	implementation "natural-motionblur:natural-motionblur:${tgt('motionBlur')}"
+	include "natural-motionblur:natural-motionblur:${tgt('motionBlur')}"
+	implementation "maven.modrinth:yacl:${tgt('yacl')}"
+	include "maven.modrinth:yacl:${tgt('yacl')}"
+	implementation "maven.modrinth:notexturerotations:1.0.5+26.x"
+	include "maven.modrinth:notexturerotations:1.0.5+26.x"
+	implementation "maven.modrinth:sodium:${tgt('sodium')}"
+	include "maven.modrinth:sodium:${tgt('sodium')}"
+	implementation "maven.modrinth:sodium-extra:${tgt('sodiumExtra')}"
+	include "maven.modrinth:sodium-extra:${tgt('sodiumExtra')}"
+	implementation "maven.modrinth:lithium:${tgt('lithium')}"
+	include "maven.modrinth:lithium:${tgt('lithium')}"
+	implementation "maven.modrinth:ferrite-core:9.0.0-fabric"
+	include "maven.modrinth:ferrite-core:9.0.0-fabric"
+	implementation "maven.modrinth:krypton:0.3.1"
+	include "maven.modrinth:krypton:0.3.1"
+	implementation "maven.modrinth:immediatelyfast:${tgt('immediatelyFast')}"
+	include "maven.modrinth:immediatelyfast:${tgt('immediatelyFast')}"
+	implementation "maven.modrinth:dynamic-fps:3.11.9"
+	include "maven.modrinth:dynamic-fps:3.11.9"
+}
+
+// These release jars are downloaded directly from Modrinth because the Maven copies carry
+// intermediary access wideners. Loom 1.19 remaps the standard jar task in place, so nest them
+// there without remapping or generating dummy mods.
+loom.nestJars(tasks.named("jar"), files(officialOneConfig, officialPolyCompose))
+
+sourceSets {
+	main {
+		java.srcDir "third_party/sky-lyrics/src/main/java"
+	}
+}
+
+// Minecraft 26.3 replaced the first-person item renderer: ItemInHandRenderer no longer
+// exists and FirstPersonHandsAndItemsRenderer only submits a render state, so neither the
+// legacy block pose (OldAnimationsMixin) nor the first-person model/shield transforms
+// (ItemModelMixin) have a target there yet. They stay part of the 26.2 build only.
+def legacyFirstPersonMixins = ['OldAnimationsMixin', 'ItemModelMixin']
+if (mcTarget != '26.2') {
+	sourceSets.main.java.exclude legacyFirstPersonMixins.collect { "dev/octoclient/mixin/${it}.java" } as String[]
+	tasks.named('processResources') {
+		filter { String line -> legacyFirstPersonMixins.any { line.contains("\"${it}\"") } ? null : line }
+	}
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+	// Keep the source-client model transforms with the bundled catalog.  Those
+	// transforms are data, not Fabric API, and prevent differently-authored OBJ
+	// cosmetics (notably backpacks, tails, and wings) from sharing one bad pivot.
+	from("cosmetics/_Katalog") {
+		include "models.json"
+		into "assets/octoclient/cosmetics/reference"
+	}
+	from("third_party/sky-lyrics/src/main/resources") {
+		exclude "fabric.mod.json"
+	}
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version, "minecraftVersion": mcTarget
+	}
+}
+
+loom {
+	runs {
+		client {
+			// Test clients always open on the primary monitor (1-based; the dev
+			// capture moves the window there). Use -Pmonitor=0 to leave placement
+			// to the window manager.
+			property "octoclient.monitor", project.findProperty("monitor")?.toString() ?: "1"
+			// Opt-in dev shortcut: .\gradlew.bat runClient -PquickWorld="New World"
+			// joins an existing save straight away instead of the title screen.
+			if (project.hasProperty("quickWorld")) {
+				programArgs "--quickPlaySingleplayer", project.property("quickWorld")
+			}
+			// Opt-in dev nickname, so name-keyed UI (rank chip, badges) can be
+			// captured on a dev account.
+			if (project.hasProperty("devName")) {
+				programArgs "--username", project.property("devName")
+			}
+			// Opt-in dev shortcut: opens the OneConfig RSHIFT menu on the title
+			// screen so its layout can be captured without pressing RSHIFT.
+			if (project.hasProperty("rightShiftAtTitle")) {
+				property "octoclient.rightShiftAtTitle", "true"
+			}
+			// Opt-in dev shortcut: opens OneConfig's own Mods page on the title
+			// screen so the card replaces can be captured.
+			if (project.hasProperty("modsAtTitle")) {
+				property "octoclient.modsAtTitle", "true"
+			}
+			// Same, for the cosmetics studio (shared dashboard shell).
+			if (project.hasProperty("cosmeticsAtTitle")) {
+				property "octoclient.cosmeticsAtTitle", "true"
+			}
+			// Dev-only: open OneConfig's module tree after joining a world, so real
+			// mouse clicks can be dispatched against the live screen.
+			if (project.hasProperty("oneConfigAtWorld")) {
+				property "octoclient.oneConfigAtWorld", "true"
+			}
+			// Dev-only: open OneConfig's HUD editor after joining a world, for capture checks.
+			if (project.hasProperty("dumpKeybinds")) {
+				property "octoclient.dumpKeybinds", "true"
+			}
+			if (project.hasProperty("hudEditorAtWorld")) {
+				property "octoclient.hudEditorAtWorld", "true"
+			}
+			// Dev-only: opens the client's own HUD editor after joining a world, for captures.
+			if (project.hasProperty("editHudAtWorld")) {
+				property "octoclient.editHudAtWorld", "true"
+			}
+			// Dev-only: -PperfLog=true logs frame rate and glass copy count every 5 s,
+			// so a render-budget change can be measured instead of guessed.
+			if (project.hasProperty("perfLog")) {
+				property "octoclient.perfLog", "true"
+			}
+			// Dev-only: leave OneConfig's sidebar untouched, to test its own navigation.
+			if (project.hasProperty("noSidebarPages")) {
+				property "octoclient.noSidebarPages", "true"
+			}
+			// Dev-only: dispatch one GUI-space click once OneConfig is open.
+			if (project.hasProperty("devClick")) {
+				property "octoclient.devClick", project.property("devClick").toString()
+			}
+			// Dev-only: -PautoRowClick=left|right|both clicks a module row without input.
+			if (project.hasProperty("autoRowClick")) {
+				property "octoclient.autoRowClick", project.property("autoRowClick").toString()
+			}
+			// Dev-only: -PdemoSequence drives the module list for a screencast.
+			if (project.hasProperty("demoSequence")) {
+				property "octoclient.demoSequence", "true"
+			}
+			// Dev-only: -PkeystrokesPressed holds every Keystrokes cap down so a
+			// capture can show the label against the pressed fill.
+			if (project.hasProperty("keystrokesPressed")) {
+				property "octoclient.keystrokesPressed", "true"
+			}
+			// Dev-only: -PdebugMenu logs the OneConfig row hit-tests.
+			if (project.hasProperty("debugMenu")) {
+				property "octoclient.debugMenu", "true"
+			}
+			if (project.hasProperty("screenshot")) {
+				property "octoclient.screenshot", project.property("screenshot")
+			}
+			// Dev-only: -PcosmeticKind=WINGS limits the cosmetics gallery to one kind, so its
+			// card previews can be captured without scrolling.
+			if (project.hasProperty("cosmeticKind")) {
+				property "octoclient.cosmeticKind", project.property("cosmeticKind").toString()
+			}
+			// Dev-only: -PopenPage=cosmetics opens that OctoClient sidebar page for captures.
+			if (project.hasProperty("openPage")) {
+				property "octoclient.openPage", project.property("openPage").toString()
+			}
+			// Dev-only: -PrshiftView=cosmetics/-PrshiftSettings=<module> open a
+			// specific RSHIFT view so captures can show it without input.
+			if (project.hasProperty("rshiftView")) {
+				property "octoclient.rshiftView", project.property("rshiftView")
+			}
+			if (project.hasProperty("rshiftSettings")) {
+				property "octoclient.rshiftSettings", project.property("rshiftSettings")
+			}
+			if (project.hasProperty("rshiftDebug")) {
+				property "octoclient.rshiftDebug", "true"
+			}
+			// Dev-only: -PmenuBg=Aurora|Stars|"Aurora + Stars" forces the menu backdrop.
+			if (project.hasProperty("menuBg")) {
+				property "octoclient.menuBg", project.property("menuBg")
+			}
+			// Opt-in dev shortcut: opens a module's settings accordion before the
+			// capture so the accordion rows can be verified without input.
+			if (project.hasProperty("demoOpen")) {
+				property "octoclient.demoOpen", project.property("demoOpen")
+			}
+			// Dev-only: -PliquidGlass forces the liquid glass dashboard surfaces.
+			if (project.hasProperty("liquidGlass")) {
+				property "octoclient.liquidGlass", "true"
+			}
+			// Dev-only: -Pperf prints averaged dashboard frame times to the log.
+			if (project.hasProperty("perf")) {
+				property "octoclient.perf", "true"
+			}
+			// Dev-only: -PdemoScroll=<px> prescrolls an opened inspector for captures.
+			if (project.hasProperty("demoScroll")) {
+				property "octoclient.demoScroll", project.property("demoScroll").toString()
+			}
+			// Dev-only: -PpinScroll keeps the inspector at its top, so a capture
+			// cannot catch the list scrolled by stray wheel input.
+			if (project.hasProperty("pinScroll")) {
+				property "octoclient.pinScroll", "true"
+			}
+			// Opt-in dev shortcut: same switch, but the value may also be a
+			// category id/title ("secret") to capture that tab's card grid.
+			if (project.hasProperty("demoCategory")) {
+				property "octoclient.demoOpen", project.property("demoCategory")
+			}
+			// Dev-only: preselect a cosmetics sub-tab (e.g. SHIELD) for captures.
+			if (project.hasProperty("demoCosmeticKind")) {
+				property "octoclient.demoCosmeticKind", project.property("demoCosmeticKind")
+			}
+			// Opt-in: hide the catalog shield on every other series shot so the
+			// first-person silhouette can be isolated by differencing adjacent shots.
+			if (project.hasProperty("shieldToggle")) {
+				property "octoclient.shieldToggle", "true"
+			}
+			// Dev-only: log whether the cosmetics sub-tab row overflows its panel.
+			if (project.hasProperty("debugTabs")) {
+				property "octoclient.debugTabs", "true"
+			}
+			// Opt-in dev shortcut: shows the hidden ??? tab without typing the
+			// arrow sequence, so its cards can be captured.
+			if (project.hasProperty("secretTab")) {
+				property "octoclient.secretTab", "true"
+			}
+			// Opt-in dev shortcut: force third person before a capture so
+			// player cosmetics (cape/hat) are actually on screen.
+			if (project.hasProperty("thirdPerson")) {
+				property "octoclient.thirdPerson", "true"
+			}
+			// Same, but also pins the player's facing so the capture is repeatable.
+			if (project.hasProperty("faceForward")) {
+				property "octoclient.faceForward", "true"
+			}
+			// Opt-in: look at the player's front instead of the back.
+			if (project.hasProperty("frontView")) {
+				property "octoclient.frontView", "true"
+			}
+			// Opt-in: grab the back view and then the front view in one run.
+			if (project.hasProperty("pairShots")) {
+				property "octoclient.pairShots", "true"
+			}
+			// Dev-only: -PpingTest places one ping at the crosshair for capture checks.
+			if (project.hasProperty("pingTest")) {
+				property "octoclient.pingTest", "true"
+			}
+			// Dev-only smoke test for the measurement harness:
+			// -PperfRun=warmupSeconds:durationSeconds:label records one run once a
+			// world is playable, exactly like /octoperf profile.
+			if (project.hasProperty("perfRun")) {
+				property "octoclient.perfRun", project.property("perfRun").toString()
+			}
+			// Opt-in: keep the window's current menu in the shot (HUD editor capture).
+			if (project.hasProperty("shotWithScreen")) {
+				property "octoclient.screenshotWithScreen", "true"
+			}
+			// Opt-in: -Pseries=8 grabs eight frames a few ticks apart.
+			if (project.hasProperty("series")) {
+				property "octoclient.series", project.property("series").toString()
+			}
+			// Dev-only: log each GIF cape frame advance during a smoke test.
+			if (project.hasProperty("debugCapeAnim")) {
+				property "octoclient.debugCapeAnim", "true"
+			}
+			// Opt-in: hide the catalog wings on every other series shot so the
+			// wing silhouette can be isolated by differencing adjacent shots.
+			if (project.hasProperty("wingToggle")) {
+				property "octoclient.wingToggle", "true"
+			}
+			// Opt-in: teleport to a fixed spot before the capture.
+			if (project.hasProperty("capturePos")) {
+				property "octoclient.capturePos", project.property("capturePos").toString()
+			}
+			// Opt-in: extra commands before the capture, separated by ';'
+			// (e.g. -PcaptureCommand="item replace entity @s armor.head ...").
+			if (project.hasProperty("captureCommand")) {
+				property "octoclient.captureCommand", project.property("captureCommand").toString()
+			}
+			// Dev-only: trace first-person catalog shield submission.
+			if (project.hasProperty("debugShields")) {
+				property "octoclient.debugShields", "true"
+			}
+			// Opt-in window size, e.g. -Pwin=1600x900, for captures at a known
+			// GUI resolution (pair with guiScale in run/options.txt).
+			if (project.hasProperty("win")) {
+				def wh = project.property("win").toString().toLowerCase().split("x")
+				programArgs "--width", wh[0], "--height", wh[1]
+			}
+			// Same, but grabs the frame without needing the dashboard open —
+			// used to capture a clean world backdrop for the web preview.
+			if (project.hasProperty("worldShot")) {
+				property "octoclient.screenshot", project.property("worldShot")
+				property "octoclient.screenshotAnyScreen", "true"
+			}
+		}
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	// Porting targets can produce far more than javac's default 100 errors; report them all.
+	it.options.compilerArgs += ["-Xmaxerrs", "2000"]
+	it.options.encoding = 'UTF-8'
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+	it.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	def projectName = project.name
+	inputs.property "projectName", projectName
+
+	from("LICENSE") {
+		rename { "${it}_$projectName"}
+	}
+	from("third_party/sky-lyrics/LICENSE") {
+		rename { "${it}_SkyLyrics"}
+	}
+	from("third_party/sky-lyrics/licenses") {
+		into "licenses/sky-lyrics"
+	}
+}

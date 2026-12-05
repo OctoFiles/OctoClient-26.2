@@ -1,0 +1,43 @@
+{
+	"schemaVersion": 1,
+	"id": "octoclient",
+	"version": "${version}",
+	"name": "OctoClient",
+	"description": "OctoClient — dark glassmorphism utility client for Minecraft 26.3 with its own module catalog, fully editable in-game HUD, style picker and cosmetics catalog.",
+	"authors": [
+		"OctoClient"
+	],
+	"contact": {
+		"homepage": "https://github.com/OctoFiles/octoclient",
+		"sources": "https://github.com/OctoFiles/octoclient",
+		"issues": "https://github.com/OctoFiles/octoclient/issues"
+	},
+	"license": "MIT",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.octoclient.OctoClientCommon"
+		],
+		"client": [
+			"dev.octoclient.OctoClient"
+		],
+		"oneconfig:config": [
+			"dev.octoclient.integration.oneconfig.OctoConfigEntrypoint"
+		]
+	},
+	"mixins": [
+		{
+			"config": "octoclient.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~${minecraftVersion}",
+		"java": ">=25",
+		"fabric-api": "*",
+		"oneconfigv1": "*",
+		"polycompose": ">=3.0.7",
+		"fabric-language-kotlin": ">=1.14.1+kotlin.2.4.20"
+	}
+}
