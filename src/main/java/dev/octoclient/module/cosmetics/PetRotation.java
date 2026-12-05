@@ -65,10 +65,18 @@ public final class PetRotation {
      * the box.
      */
     public static String defaultFor(String folder) {
-        // The renderer already corrects the exporters' own axis conversion, so
-        // every pet starts at the same value the bee and the black cat render
-        // correctly with. The row is there for the few assets that still differ.
-        return Z_UP;
+        // The renderer already corrects the exporters' differing root joint, so
+        // most pets start at the value the bee, the black cat and the bird render
+        // correctly with. Only assets whose authoring disagrees need a different
+        // start value; each of them was checked in game.
+        if (folder == null) {
+            return Z_UP;
+        }
+        return switch (folder) {
+            // Its face sits on the up axis, so it has to be tipped onto its feet.
+            case "creeper_pet" -> Y_UP_BACK;
+            default -> Z_UP;
+        };
     }
 
     /** Maps an authored pet vertex into player space for the given rotation. */
