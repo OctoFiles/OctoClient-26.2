@@ -62,7 +62,6 @@ import net.minecraft.client.Minecraft;
  */
 public final class MobileCompanionServer {
    private static final int DEFAULT_PORT = 8765;
-   private static final int LAST_PORT = 8775;
    private static final int DISCOVERY_PORT = 8766;
    private static final String DISCOVERY_REQUEST = "OCTOCLIENT_DISCOVER";
    private static final String DISCOVERY_REPLY = "OCTOCLIENT_DEV:";
@@ -94,24 +93,21 @@ public final class MobileCompanionServer {
       started = true;
       try {
          targetIgn = readTargetIgn();
-         for (int candidate = DEFAULT_PORT; candidate <= LAST_PORT; candidate++) {
-            try {
-               HttpServer created = HttpServer.create(new InetSocketAddress(candidate), 0);
-               created.createContext("/", MobileCompanionServer::handle);
-               created.setExecutor(Executors.newFixedThreadPool(2, task -> {
-                  Thread thread = new Thread(task, "OctoClient-Mobile");
-                  thread.setDaemon(true);
-                  return thread;
-               }));
-               created.start();
-               server = created;
-               port = candidate;
-               break;
-            } catch (IOException busy) {
-               if (candidate == LAST_PORT) {
-                  throw busy;
-               }
-            }
+         try {
+            HttpServer created = HttpServer.create(new InetSocketAddress(DEFAULT_PORT), 0);
+            created.createContext("/", MobileCompanionServer::handle);
+            created.setExecutor(Executors.newFixedThreadPool(2, task -> {
+               Thread thread = new Thread(task, "OctoClient-Mobile");
+               thread.setDaemon(true);
+               return thread;
+            }));
+            created.start();
+            server = created;
+            port = DEFAULT_PORT;
+         } catch (IOException busy) {
+            System.out.println("[OctoClient] Mobile App: Steuerungsdienst belegt Port " + DEFAULT_PORT + " bereits - Mod-Server wird uebersprungen.");
+            started = false;
+            return;
          }
 
          refresh();

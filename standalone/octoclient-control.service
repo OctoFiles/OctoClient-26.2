@@ -1,0 +1,13 @@
+[Unit]
+Description=OctoClient Control Service (ohne Minecraft)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 "/home/doctofrog/Bilder/Neuer Ordner/octoclient-1.0.0-full+26.2/standalone/octoclient-control.py"
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

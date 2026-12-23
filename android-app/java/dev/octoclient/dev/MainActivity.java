@@ -253,6 +253,7 @@ public class MainActivity extends Activity {
             connection.setConnectTimeout(3500);
             connection.setReadTimeout(4500);
             connection.setRequestMethod("GET");
+            connection.setRequestProperty("bypass-tunnel-reminder", "1");
             if (connection.getResponseCode() != 200) {
                 return null;
             }
@@ -393,6 +394,7 @@ public class MainActivity extends Activity {
             connection.setConnectTimeout(1200);
             connection.setReadTimeout(1800);
             connection.setRequestMethod("GET");
+            connection.setRequestProperty("bypass-tunnel-reminder", "1");
             int code = connection.getResponseCode();
             if (code != 200) {
                 return false;
@@ -433,6 +435,7 @@ public class MainActivity extends Activity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUserAgentString("OctoClientDev/2.2");
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -444,7 +447,9 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new OctoBridge(url), "OctoBridge");
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         root.addView(webView, params);
-        webView.loadUrl(url);
+        java.util.HashMap<String, String> headers = new java.util.HashMap<String, String>();
+        headers.put("bypass-tunnel-reminder", "1");
+        webView.loadUrl(url, headers);
     }
 
     private void connectionLost() {
@@ -569,10 +574,11 @@ public class MainActivity extends Activity {
         try {
             connection = (HttpURLConnection) new URL(server + "/api/cosmetics/upload").openConnection();
             connection.setConnectTimeout(6000);
-            connection.setReadTimeout(240000);
+            connection.setReadTimeout(300000);
             connection.setRequestMethod("POST");
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/zip");
+            connection.setRequestProperty("bypass-tunnel-reminder", "1");
             long length = -1;
             try (AssetFileDescriptor fd = getAssets().openFd("cosmetics_bundle.zip")) {
                 length = fd.getLength();
