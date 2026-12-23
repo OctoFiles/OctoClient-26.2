@@ -28,7 +28,7 @@
     ignBtn: $("ignBtn"),
     ignLabel: $("ignLabel"),
     ignWarn: $("ignWarn"),
-    ignWarnTarget: $("ignWarnTarget"),
+    ignWarnTitle: $("ignWarnTitle"),
     ignWarnText: $("ignWarnText"),
     ignWarnBtn: $("ignWarnBtn"),
     ignModal: $("ignModal"),
@@ -320,13 +320,12 @@
     ignModalOpen = true;
     setIgnNote("");
     els.ignInput.value = (data && data.ign) || "";
-    els.ignClose.classList.toggle("hidden", !(data && data.ign));
+    els.ignClose.classList.remove("hidden");
     els.ignModal.classList.remove("hidden");
     setTimeout(() => els.ignInput.focus(), 80);
   }
 
   function closeIgnModal() {
-    if (!data || !data.ign) return;
     ignModalOpen = false;
     els.ignModal.classList.add("hidden");
   }
@@ -346,12 +345,14 @@
         return;
       }
       if (data) data.ign = res.ign;
-      setIgnNote("IGN gespeichert ✓", true);
+      const player = (res.playerName || (data && data.playerName) || "").trim();
+      const matches = !player || player.toLowerCase() === res.ign.toLowerCase();
+      setIgnNote(matches ? "IGN gespeichert ✓" : "Gespeichert – greift, sobald " + res.ign + " in Minecraft eingeloggt ist.", true);
       haptic(16);
-      if (data && data.playerName && res.playerName && data.playerName.toLowerCase() !== res.ign.toLowerCase()) {
-        toast("Hinweis: MC-Account ist " + res.playerName, true);
+      if (!matches) {
+        toast("IGN gesetzt: " + res.ign + " (Account: " + player + ")", true);
       } else {
-        toast("IGN gesetzt: " + res.ign + " ✦");
+        toast("IGN gesetzt: " + res.ign + " – Cosmetics greifen ✦");
       }
       ignModalOpen = false;
       els.ignModal.classList.add("hidden");
@@ -374,13 +375,22 @@
     els.ignBtn.title = ign
       ? (mismatch ? "IGN " + ign + " passt nicht zu " + player : "IGN: " + ign)
       : "Minecraft-IGN eingeben";
-    if (!ign && online && !ignModalOpen) {
-      openIgnModal();
+    if (!ign) {
+      const active = Number(data.active || 0);
+      els.ignWarnTitle.textContent = "Noch keine IGN gewählt";
+      els.ignWarnText.textContent = active > 0
+        ? active + " Cosmetics ausgewählt – IGN eingeben, damit der Account sie bekommt."
+        : "Cosmetics auswählen und danach die Minecraft-IGN eingeben.";
+      els.ignWarnBtn.textContent = "IGN eingeben";
+      els.ignWarn.classList.remove("hidden");
+      warnedMismatch = "";
+      return;
     }
-    els.ignWarn.classList.toggle("hidden", !(ign && player && mismatch));
+    els.ignWarnBtn.textContent = "Ändern";
+    els.ignWarnTitle.textContent = "Cosmetics nur für " + ign;
+    els.ignWarn.classList.toggle("hidden", !(player && mismatch));
     if (mismatch) {
-      els.ignWarnTarget.textContent = ign;
-      els.ignWarnText.textContent = "Eingeloggt in Minecraft: " + player + " – Cosmetics werden nicht angewendet.";
+      els.ignWarnText.textContent = "Eingeloggt in Minecraft: " + player + " – Cosmetics greifen, sobald " + ign + " eingeloggt ist.";
       if (warnedMismatch !== ign + "|" + player) {
         warnedMismatch = ign + "|" + player;
         toast("IGN " + ign + " passt nicht zu " + player, true);
@@ -545,10 +555,6 @@
   async function onToggle(token, card) {
     const found = findItem(token);
     if (!found) return;
-    if (!data || !data.ign) {
-      openIgnModal();
-      return;
-    }
     const wasActive = found.item.active;
     // optimistic update: instant UI feedback
     lastActionAt = Date.now();
@@ -575,6 +581,10 @@
       toast(wasActive ? `${found.item.name} ausgezogen` : `${found.item.name} aktiviert ✦`);
       updatePrevModal();
       scheduleRefresh(160);
+      if (!wasActive && data && !data.ign && !ignModalOpen) {
+        openIgnModal();
+        setIgnNote("Cosmetics ausgewählt – jetzt IGN eingeben, damit der Account sie bekommt.", true);
+      }
     } catch (_) {
       // revert
       found.item.active = wasActive;
@@ -587,10 +597,7 @@
   }
 
   async function onAll() {
-    if (!data || !data.ign) {
-      openIgnModal();
-      return;
-    }
+    if (!data) return;
     haptic(20);
     burstConfetti();
     pending++;
@@ -605,6 +612,10 @@
       setOnline(true);
       toast("Alle Kategorien aktiviert ✦");
       await refreshNow();
+      if (data && !data.ign && !ignModalOpen) {
+        openIgnModal();
+        setIgnNote("Cosmetics ausgewählt – jetzt IGN eingeben, damit der Account sie bekommt.", true);
+      }
     } catch (_) {
       setOnline(false);
       toast("Konnte nicht aktivieren", true);
@@ -615,10 +626,7 @@
   }
 
   async function onClear() {
-    if (!data || !data.ign) {
-      openIgnModal();
-      return;
-    }
+    if (!data) return;
     haptic(12);
     pending++;
     try {

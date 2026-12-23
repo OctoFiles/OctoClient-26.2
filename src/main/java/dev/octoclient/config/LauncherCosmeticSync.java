@@ -141,12 +141,14 @@ public final class LauncherCosmeticSync {
             if (!startup) {
                System.out.println("[OctoClient] Mobile App: Kein IGN gesetzt - Cosmetics werden nicht angewendet.");
             }
+            clearApplied();
             return;
          }
          if (!targetIgn.equalsIgnoreCase(playerName)) {
             if (!startup || !playerName.isEmpty()) {
                System.out.println("[OctoClient] Mobile App: Loadout fuer " + targetIgn + " ignoriert (eingeloggt als " + (playerName.isEmpty() ? "?" : playerName) + ").");
             }
+            clearApplied();
             return;
          }
 
@@ -183,6 +185,21 @@ public final class LauncherCosmeticSync {
             ConfigManager.save();
             System.out.println("[OctoClient] Cleared every launcher cosmetic.");
          }
+      }
+   }
+
+   private static void clearApplied() {
+      boolean changed = false;
+      for (Module module : ModuleManager.get().getModules()) {
+         if (module instanceof CosmeticPart && module.isEnabled()) {
+            module.setEnabled(false);
+            changed = true;
+         }
+      }
+
+      if (changed) {
+         ConfigManager.save();
+         System.out.println("[OctoClient] Mobile App: Cosmetics entfernt - Ziel-IGN ist nicht eingeloggt.");
       }
    }
 

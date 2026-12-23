@@ -203,6 +203,7 @@ public final class MobileCompanionServer {
    private static void refresh() {
       try {
          List<Item> items = new ArrayList<>();
+         Set<String> loadout = loadoutTokens();
          for (Module module : ModuleManager.get().getModules()) {
             if (!(module instanceof CosmeticPart)) {
                continue;
@@ -248,7 +249,8 @@ public final class MobileCompanionServer {
             }
 
             if (group != null && token != null) {
-               items.add(new Item(group, token, name, module.isEnabled(), catalog));
+               boolean active = loadout != null ? loadout.contains(token) : module.isEnabled();
+               items.add(new Item(group, token, name, active, catalog));
             }
          }
 
@@ -388,9 +390,11 @@ public final class MobileCompanionServer {
                try {
                   Map<String, List<String>> groups = currentGroups();
                   writeSelection(new ArrayList<>(new LinkedHashSet<>(currentSelection(groups).values())), targetIgn);
+                  String playerName = currentPlayerName();
                   result.addProperty("ok", true);
                   result.addProperty("ign", targetIgn);
-                  result.addProperty("playerName", currentPlayerName());
+                  result.addProperty("playerName", playerName);
+                  result.addProperty("ignMatches", targetIgn.equalsIgnoreCase(playerName) && !playerName.isEmpty());
                   System.out.println("[OctoClient] Mobile App: IGN gesetzt auf " + targetIgn);
                } catch (IOException failure) {
                   result.addProperty("ok", false);
@@ -641,6 +645,33 @@ public final class MobileCompanionServer {
       }
    }
 
+   private static Set<String> loadoutTokens() {
+      try {
+         Path file = ConfigManager.MAIN_CONFIG.resolveSibling("octoclient_launcher_loadout.json");
+         if (!Files.isRegularFile(file)) {
+            return null;
+         }
+         JsonObject root = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+         JsonElement version = root.get("version");
+         if (version == null || version.getAsInt() != 1) {
+            return null;
+         }
+         JsonArray selection = root.getAsJsonArray("selection");
+         if (selection == null) {
+            return null;
+         }
+         Set<String> tokens = new LinkedHashSet<>();
+         for (JsonElement element : selection) {
+            if (element != null && element.isJsonPrimitive()) {
+               tokens.add(element.getAsString());
+            }
+         }
+         return tokens;
+      } catch (Throwable failure) {
+         return null;
+      }
+   }
+
    private static JsonObject requireIgn() {
       JsonObject error = new JsonObject();
       if (targetIgn == null || targetIgn.isEmpty()) {
@@ -741,10 +772,6 @@ public final class MobileCompanionServer {
 
    private static JsonObject toggle(String token) {
       synchronized (LOCK) {
-         JsonObject ignError = requireIgn();
-         if (ignError != null) {
-            return ignError;
-         }
          Map<String, List<String>> groups = currentGroups();
          String group = null;
          for (Map.Entry<String, List<String>> entry : groups.entrySet()) {
@@ -774,10 +801,6 @@ public final class MobileCompanionServer {
 
    private static JsonObject selectAll() {
       synchronized (LOCK) {
-         JsonObject ignError = requireIgn();
-         if (ignError != null) {
-            return ignError;
-         }
          Map<String, List<String>> groups = currentGroups();
          Map<String, String> selection = currentSelection(groups);
          for (Map.Entry<String, List<String>> entry : groups.entrySet()) {
@@ -792,10 +815,6 @@ public final class MobileCompanionServer {
 
    private static JsonObject clear() {
       synchronized (LOCK) {
-         JsonObject ignError = requireIgn();
-         if (ignError != null) {
-            return ignError;
-         }
          return writeResult(Collections.emptyMap());
       }
    }
