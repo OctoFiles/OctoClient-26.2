@@ -59,6 +59,8 @@ public class MainActivity extends Activity {
     private static final int DISCOVERY_PORT = 8766;
     private static final String DISCOVERY_REQUEST = "OCTOCLIENT_DISCOVER";
     private static final String DISCOVERY_REPLY = "OCTOCLIENT_DEV:";
+    private static final String CLOUD_DISCOVERY_URL = "https://ntfy.sh/octoclient-remote-9f2c7ab41d6e4c83/json?poll=1&since=12h";
+    private static final String CLOUD_PREFIX = "octo-v1|";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final AtomicBoolean searching = new AtomicBoolean(false);
@@ -153,12 +155,12 @@ public class MainActivity extends Activity {
         statusText.setTypeface(Typeface.DEFAULT_BOLD);
         statusText.setGravity(Gravity.CENTER);
         statusText.setLineSpacing(dp(4), 1f);
-        statusText.setText("Verbinde automatisch mit der API …");
+        statusText.setText("Verbinde …");
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         splash.addView(statusText, statusParams);
 
         TextView hint = new TextView(this);
-        hint.setText("Die App findet den PC im WLAN selbst.\nStarte einfach die Safe-Version in Minecraft.\nHandy und PC müssen im gleichen WLAN sein.");
+        hint.setText("Die App verbindet sich automatisch mit der API.\nIm WLAN findet sie den PC selbst, von überall über den Tunnel.");
         hint.setTextColor(Color.parseColor("#6f6d85"));
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hint.setGravity(Gravity.CENTER);
@@ -180,7 +182,7 @@ public class MainActivity extends Activity {
         if (destroyed || !searching.compareAndSet(false, true)) {
             return;
         }
-        setStatus("Verbinde automatisch mit der API …");
+        setStatus("Verbinde …");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -205,7 +207,7 @@ public class MainActivity extends Activity {
                         @Override
                         public void run() {
                             if (!destroyed) {
-                                setStatus("Warte auf die Safe-Version in Minecraft …");
+                                setStatus("Suche Verbindung …");
                             }
                         }
                     });
@@ -233,7 +235,63 @@ public class MainActivity extends Activity {
             return discovered;
         }
         if (attempt == 0 || attempt % 4 == 0) {
-            return findServer();
+            String scanned = findServer();
+            if (scanned != null) {
+                return scanned;
+            }
+        }
+        return discoverCloud(attempt);
+    }
+
+    private String discoverCloud(int attempt) {
+        if (attempt > 0 && attempt % 2 == 1) {
+            return null;
+        }
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(CLOUD_DISCOVERY_URL).openConnection();
+            connection.setConnectTimeout(3500);
+            connection.setReadTimeout(4500);
+            connection.setRequestMethod("GET");
+            if (connection.getResponseCode() != 200) {
+                return null;
+            }
+            String latest = null;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    line = line.trim();
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    try {
+                        org.json.JSONObject entry = new org.json.JSONObject(line);
+                        String message = entry.optString("message", "");
+                        if (message.startsWith(CLOUD_PREFIX)) {
+                            latest = message;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (latest == null) {
+                return null;
+            }
+            String[] parts = latest.split("\\|", -1);
+            if (parts.length < 2 || parts[1].isEmpty()) {
+                return null;
+            }
+            String base = normalizeUrl(parts[1]);
+            String key = parts.length > 2 ? parts[2] : "";
+            String candidate = key.isEmpty() ? base : base + "/?key=" + key;
+            if (pingServer(candidate)) {
+                return candidate;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
         }
         return null;
     }
@@ -323,7 +381,15 @@ public class MainActivity extends Activity {
     private boolean pingServer(String url) {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(url + "/api/state").openConnection();
+            String base = url;
+            String key = "";
+            int queryAt = url.indexOf("?key=");
+            if (queryAt > 0) {
+                base = url.substring(0, queryAt);
+                key = url.substring(queryAt + 5);
+            }
+            String stateUrl = base + "/api/state" + (key.isEmpty() ? "" : "?key=" + key);
+            connection = (HttpURLConnection) new URL(stateUrl).openConnection();
             connection.setConnectTimeout(1200);
             connection.setReadTimeout(1800);
             connection.setRequestMethod("GET");
@@ -387,7 +453,7 @@ public class MainActivity extends Activity {
         }
         releaseWeb();
         buildSplash();
-        setStatus("Verbindung verloren. Suche die Safe-Version …");
+        setStatus("Verbindung verloren. Suche Verbindung …");
         startAutoConnect();
     }
 

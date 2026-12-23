@@ -116,6 +116,11 @@ public final class MobileCompanionServer {
 
          refresh();
          startDiscovery();
+         TunnelManager.start(port);
+         Set<String> initialTokens = loadoutTokens();
+         if (initialTokens != null) {
+            SharedLoadoutPublisher.publish(targetIgn, new ArrayList<>(initialTokens));
+         }
          ClientLifecycleEvents.CLIENT_STOPPING.register(client -> stop());
          StringBuilder urls = new StringBuilder();
          for (String url : localUrls()) {
@@ -151,6 +156,7 @@ public final class MobileCompanionServer {
       }
 
       discoverySocket = null;
+      TunnelManager.stop();
       started = false;
    }
 
@@ -370,6 +376,17 @@ public final class MobileCompanionServer {
             return;
          }
 
+         if (path.startsWith("/api/")) {
+            String host = exchange.getRequestHeaders().getFirst("Host");
+            if (!TunnelManager.isLocalHost(host) && !TunnelManager.checkKey(queryValue(exchange, "key"))) {
+               JsonObject denied = new JsonObject();
+               denied.addProperty("ok", false);
+               denied.addProperty("error", "unauthorized");
+               sendJson(exchange, denied);
+               return;
+            }
+         }
+
          if ("/api/state".equals(path) && "GET".equalsIgnoreCase(method)) {
             send(exchange, 200, "application/json; charset=utf-8", stateJson.getBytes(StandardCharsets.UTF_8));
             return;
@@ -389,13 +406,15 @@ public final class MobileCompanionServer {
                targetIgn = ign;
                try {
                   Map<String, List<String>> groups = currentGroups();
-                  writeSelection(new ArrayList<>(new LinkedHashSet<>(currentSelection(groups).values())), targetIgn);
+                  List<String> tokens = new ArrayList<>(new LinkedHashSet<>(currentSelection(groups).values()));
+                  writeSelection(tokens, targetIgn);
                   String playerName = currentPlayerName();
                   result.addProperty("ok", true);
                   result.addProperty("ign", targetIgn);
                   result.addProperty("playerName", playerName);
                   result.addProperty("ignMatches", targetIgn.equalsIgnoreCase(playerName) && !playerName.isEmpty());
                   System.out.println("[OctoClient] Mobile App: IGN gesetzt auf " + targetIgn);
+                  SharedLoadoutPublisher.publish(targetIgn, tokens);
                } catch (IOException failure) {
                   result.addProperty("ok", false);
                   result.addProperty("error", failure.getMessage() == null ? "write failed" : failure.getMessage());
@@ -756,6 +775,30 @@ public final class MobileCompanionServer {
       }
    }
 
+   private static String queryValue(HttpExchange exchange, String name) {
+      String query = exchange.getRequestURI().getRawQuery();
+      if (query == null) {
+         return "";
+      }
+
+      for (String pair : query.split("&")) {
+         int eq = pair.indexOf(61);
+         if (eq <= 0) {
+            continue;
+         }
+
+         if (name.equals(pair.substring(0, eq))) {
+            try {
+               return URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+            } catch (RuntimeException ignored) {
+               return pair.substring(eq + 1);
+            }
+         }
+      }
+
+      return "";
+   }
+
    private static JsonObject readJson(HttpExchange exchange) {
       try (InputStream stream = exchange.getRequestBody()) {
          byte[] raw = stream.readNBytes(16384);
@@ -878,6 +921,7 @@ public final class MobileCompanionServer {
       JsonObject response = new JsonObject();
       try {
          writeSelection(tokens, targetIgn);
+         SharedLoadoutPublisher.publish(targetIgn, tokens);
          response.addProperty("ok", true);
          JsonArray array = new JsonArray();
          for (String token : tokens) {

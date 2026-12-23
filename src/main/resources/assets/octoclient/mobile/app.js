@@ -46,6 +46,11 @@
     prevClose: $("prevClose"),
   };
   const HAS_BRIDGE = typeof window.OctoBridge !== "undefined";
+  const API_KEY = new URLSearchParams(location.search).get("key") || "";
+  function withKey(path) {
+    if (!API_KEY) return path;
+    return path + (path.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(API_KEY);
+  }
   let uploadBusy = false;
   let ignModalOpen = false;
   let previewToken = null;
@@ -90,7 +95,7 @@
   }
 
   async function api(path, options) {
-    const response = await fetch(path, {
+    const response = await fetch(withKey(path), {
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
       ...options,
@@ -215,7 +220,7 @@
     const load = () => {
       if (img.dataset.loading) return;
       img.dataset.loading = "1";
-      img.src = "/api/preview?token=" + encodeURIComponent(token) + "&size=128";
+      img.src = withKey("/api/preview?token=" + encodeURIComponent(token) + "&size=128");
       img.addEventListener("load", () => {
         img.classList.add("loaded");
         thumb.classList.add("has-img");
@@ -239,7 +244,7 @@
               const token = entry.target.closest(".card")?.dataset.token;
               if (token) {
                 img.dataset.loading = "1";
-                img.src = "/api/preview?token=" + encodeURIComponent(token) + "&size=128";
+                img.src = withKey("/api/preview?token=" + encodeURIComponent(token) + "&size=128");
                 img.addEventListener("load", () => {
                   img.classList.add("loaded");
                   entry.target.classList.add("has-img");
@@ -279,7 +284,7 @@
       els.prevHint.textContent = "Für Built-in-Cosmetics gibt es keine Katalog-Vorschau.";
       return;
     }
-    const url = "/api/preview?token=" + encodeURIComponent(item.token) + "&size=320";
+    const url = withKey("/api/preview?token=" + encodeURIComponent(item.token) + "&size=320");
     els.prevImg.onload = () => {
       if (previewToken !== item.token) return;
       els.prevFallback.classList.add("hidden");
