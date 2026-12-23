@@ -128,7 +128,30 @@ public class OctoClient implements ClientModInitializer {
    private static long hudTimingStart;
    private static int hudTimingFrames;
 
+   /**
+    * Some bundled/other mods leave non-daemon worker threads alive after Minecraft's main thread
+    * returns. The JVM then hangs in DestroyJavaVM and the client shutdown watchdog writes a bogus
+    * crash report ("Client shutdown from post-main"). This daemon guard waits for the main thread
+    * to finish and gives shutdown hooks a short grace period before forcing a clean exit.
+    */
+   private static void installShutdownGuard() {
+      Thread main = Thread.currentThread();
+      Thread guard = new Thread(() -> {
+         try {
+            main.join();
+            Thread.sleep(6000L);
+         } catch (InterruptedException ignored) {
+            return;
+         }
+
+         Runtime.getRuntime().halt(0);
+      }, "OctoClient Shutdown Guard");
+      guard.setDaemon(true);
+      guard.start();
+   }
+
    public void onInitializeClient() {
+      installShutdownGuard();
       ModuleManager.get();
       boolean freshInstall = !java.nio.file.Files.exists(ConfigManager.MAIN_CONFIG);
       PurxiyModules.install(ModuleManager.get());
