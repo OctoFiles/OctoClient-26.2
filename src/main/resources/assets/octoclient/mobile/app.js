@@ -44,6 +44,10 @@
     prevHint: $("prevHint"),
     prevToggle: $("prevToggle"),
     prevClose: $("prevClose"),
+    onlineList: $("onlineList"),
+    apiStatus: $("apiStatus"),
+    apiLogs: $("apiLogs"),
+    apiMeta: $("apiMeta"),
   };
   const HAS_BRIDGE = typeof window.OctoBridge !== "undefined";
   const API_KEY = new URLSearchParams(location.search).get("key") || "";
@@ -57,6 +61,9 @@
   let previewItem = null;
   let previewObserver = null;
   let warnedMismatch = "";
+  let stateEtag = "";
+  let activitySig = "";
+  let queryTimer = null;
 
   const GROUP_ICONS = {
     CAPE: "🧣",
@@ -68,16 +75,41 @@
     HALO: "😇",
     COLORED_NAME: "🎨",
     NAME_TEXT: "🔤",
+    SHIELD: "🛡️",
+    SPRAY: "🎨",
+    PET: "🐾",
+    PLAYER_PET: "🐾",
+    MASK: "🎭",
+    EYES: "👁️",
+    MOUTH: "👄",
+    NOSE: "👃",
+    EARS: "👂",
+    NECK: "📿",
+    TAIL: "🦊",
+    BACK: "🎒",
+    BOOTS: "👢",
+    BELT: "🧵",
+    BOW: "🏹",
+    SWORD: "⚔️",
+    PROJECTILE: "💥",
+    ARM_BAND: "🎗️",
+    INSIDER_NAMETAG_ICON: "🏷️",
+    BLC_NAMETAG_ICON: "🏷️",
+    INSIDER_NAMETAG_BORDER: "🖼️",
   };
 
   const MAX_RING = 2 * Math.PI * 50;
   let data = null;
+  let ownedSet = new Set();
+  let tokenIndex = new Map();
+  let cardIndex = new Map();
   let structureKey = "";
   let activeChip = "ALL";
   let query = "";
   let lastActionAt = 0;
   let pending = 0;
   let pollTimer = null;
+  let activityTimer = null;
   let toastTimer = null;
   let online = false;
   let deferredInstall = null;
@@ -104,6 +136,17 @@
     return response.json();
   }
 
+  async function fetchState(force) {
+    const headers = {};
+    if (stateEtag && !force) headers["If-None-Match"] = stateEtag;
+    const response = await fetch(withKey("/api/state"), { cache: "no-store", headers });
+    if (response.status === 304) return { notModified: true };
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const etag = response.headers.get("ETag");
+    if (etag) stateEtag = etag;
+    return { notModified: false, data: await response.json() };
+  }
+
   function setOnline(value) {
     online = value;
     els.offline.classList.toggle("hidden", value);
@@ -112,17 +155,27 @@
   }
 
   function findItem(token) {
-    if (!data) return null;
-    for (const group of data.groups) {
-      for (const item of group.items) {
-        if (item.token === token) return { group, item };
-      }
-    }
-    return null;
+    const hit = tokenIndex.get(token);
+    return hit ? { group: hit.group, item: hit.item, card: cardIndex.get(token) } : null;
   }
 
-  function computeStructureKey(groups) {
-    return groups.map((g) => g.id + ":" + g.items.map((i) => i.token + ":" + i.name).join(",")).join("|");
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function computeStructureKey(next) {
+    if (next.catalogRev) {
+      return next.catalogRev + "|" + next.groups.map((g) => g.id + ":" + g.items.length).join(",");
+    }
+    return next.groups.map((g) => g.id + ":" + g.items.length).join(",") + "|" + next.total;
+  }
+
+  function rebuildIndex() {
+    tokenIndex = new Map();
+    for (const group of data.groups) {
+      group.label = group.label || group.id;
+      for (const item of group.items) tokenIndex.set(item.token, { group, item });
+    }
   }
 
   function buildChips() {
@@ -130,7 +183,7 @@
     for (const group of data.groups) {
       chips.push({ id: group.id, label: group.label, count: group.items.length });
     }
-    els.chips.innerHTML = "";
+    const fragment = document.createDocumentFragment();
     for (const chip of chips) {
       const btn = document.createElement("button");
       btn.className = "chip" + (activeChip === chip.id ? " active" : "");
@@ -142,13 +195,14 @@
         applyFilters();
         updateChips();
       });
-      els.chips.appendChild(btn);
+      fragment.appendChild(btn);
     }
+    els.chips.replaceChildren(fragment);
   }
 
   function updateChips() {
     if (!data) return;
-    for (const chip of els.chips.querySelectorAll(".chip")) {
+    for (const chip of els.chips.children) {
       const id = chip.dataset.chip;
       chip.classList.toggle("active", id === activeChip);
       let anyActive = false;
@@ -161,7 +215,9 @@
   }
 
   function buildSections() {
-    els.sections.innerHTML = "";
+    cardIndex = new Map();
+    previewObserver = null;
+    const rootFragment = document.createDocumentFragment();
     let index = 0;
     for (const group of data.groups) {
       const section = document.createElement("section");
@@ -169,23 +225,25 @@
       section.dataset.group = group.id;
       const head = document.createElement("div");
       head.className = "section-head";
-      head.innerHTML = `<span class="dot"></span><h3>${escapeHtml(group.label)}</h3><span class="count" data-count="${group.id}">0/${group.items.length}</span>`;
+      head.innerHTML = `<span class="dot"></span><h3>${escapeHtml(group.label)}</h3><span class="count" data-count="${escapeHtml(group.id)}">0/${group.items.length}</span>`;
       section.appendChild(head);
       const grid = document.createElement("div");
       grid.className = "grid-cards";
+      const icon = GROUP_ICONS[group.id] || "✦";
+      const gridFragment = document.createDocumentFragment();
       for (const item of group.items) {
         const card = document.createElement("button");
+        card.type = "button";
         card.className = "card";
         card.dataset.token = item.token;
         card.dataset.group = group.id;
-        card.dataset.name = item.name.toLowerCase();
+        card.dataset.name = (item.name + " " + item.token).toLowerCase();
         card.style.setProperty("--i", String(index++ % 14));
-        const icon = GROUP_ICONS[group.id] || "✦";
         const hasPreview = !!item.catalog;
         card.innerHTML = `
           <span class="ico thumb${hasPreview ? " can-preview" : ""}" data-icon="${icon}">
             <span class="ico-fallback">${icon}</span>
-            ${hasPreview ? '<img alt="" decoding="async">' : ""}
+            ${hasPreview ? '<img alt="" loading="lazy" decoding="async">' : ""}
           </span>
           <span class="meta">
             <span class="name">${escapeHtml(item.name)}</span>
@@ -201,65 +259,70 @@
           });
           observeThumb(thumb, item.token);
         }
-        grid.appendChild(card);
+        cardIndex.set(item.token, card);
+        gridFragment.appendChild(card);
       }
+      grid.appendChild(gridFragment);
       section.appendChild(grid);
-      els.sections.appendChild(section);
+      rootFragment.appendChild(section);
     }
     if (!data.groups.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
-      empty.innerHTML = "<strong>Keine Cosmetics gefunden</strong>Die Safe-Version meldet keine verfügbaren Cosmetics.";
-      els.sections.appendChild(empty);
+      empty.innerHTML = "<strong>Keine Cosmetics gefunden</strong>Die Steuerung meldet keine verfügbaren Cosmetics.";
+      rootFragment.appendChild(empty);
     }
+    els.sections.replaceChildren(rootFragment);
+    rebuildIndex();
   }
 
   function observeThumb(thumb, token) {
     const img = thumb.querySelector("img");
     if (!img) return;
-    const load = () => {
-      if (img.dataset.loading) return;
-      img.dataset.loading = "1";
-      img.src = withKey("/api/preview?token=" + encodeURIComponent(token) + "&size=128");
-      img.addEventListener("load", () => {
-        img.classList.add("loaded");
-        thumb.classList.add("has-img");
-      });
-      img.addEventListener("error", () => {
-        img.removeAttribute("src");
-        thumb.classList.remove("has-img");
-      });
-    };
     if (!("IntersectionObserver" in window)) {
-      load();
+      img.src = withKey("/api/preview?token=" + encodeURIComponent(token) + "&size=128");
+      img.addEventListener("load", () => thumb.classList.add("has-img"));
       return;
     }
     if (!previewObserver) {
       previewObserver = new IntersectionObserver((entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            previewObserver.unobserve(entry.target);
-            const img = entry.target.querySelector("img");
-            if (img) {
-              const token = entry.target.closest(".card")?.dataset.token;
-              if (token) {
-                img.dataset.loading = "1";
-                img.src = withKey("/api/preview?token=" + encodeURIComponent(token) + "&size=128");
-                img.addEventListener("load", () => {
-                  img.classList.add("loaded");
-                  entry.target.classList.add("has-img");
-                });
-                img.addEventListener("error", () => {
-                  img.removeAttribute("src");
-                  entry.target.classList.remove("has-img");
-                });
-              }
-            }
-          }
+          if (!entry.isIntersecting) continue;
+          previewObserver.unobserve(entry.target);
+          const targetImg = entry.target.querySelector("img");
+          const card = entry.target.closest(".card");
+          if (!targetImg || !card) continue;
+          targetImg.addEventListener("load", () => {
+            targetImg.classList.add("loaded");
+            entry.target.classList.add("has-img");
+          });
+          targetImg.addEventListener("error", () => {
+            targetImg.removeAttribute("src");
+            entry.target.classList.remove("has-img");
+          });
+          targetImg.src = withKey("/api/preview?token=" + encodeURIComponent(card.dataset.token) + "&size=128");
         }
-      }, { rootMargin: "320px 0px" });
+      }, { rootMargin: "240px 0px" });
     }
     previewObserver.observe(thumb);
+  }
+
+  function isOwned(token) {
+    return ownedSet.has(token);
+  }
+
+  function updatePreviewToggle(found) {
+    if (!found) return;
+    const owned = isOwned(found.item.token);
+    els.prevToggle.classList.toggle("active", !!found.item.active && !owned);
+    els.prevToggle.classList.toggle("locked", owned);
+    els.prevToggle.disabled = owned;
+    if (owned) {
+      els.prevToggle.textContent = "Hat der User schon";
+      els.prevHint.textContent = "Dieses Cosmetic ist für " + ((data && data.ownedName) || "diesen User") + " gesperrt.";
+    } else {
+      els.prevToggle.textContent = found.item.active ? "Ausschalten" : "Aktivieren";
+    }
   }
 
   async function openPreview(item) {
@@ -271,14 +334,11 @@
     els.prevImg.classList.remove("loaded");
     els.prevImg.removeAttribute("src");
     els.prevFallback.classList.remove("hidden");
-    els.prevToggle.classList.toggle("active", !!item.active);
-    els.prevToggle.textContent = item.active ? "Ausschalten" : "Aktivieren";
     els.prevModal.classList.remove("hidden");
     const found = findItem(item.token);
     if (found) {
       els.prevType.textContent = found.group.label || found.group.id;
-      els.prevToggle.classList.toggle("active", !!found.item.active);
-      els.prevToggle.textContent = found.item.active ? "Ausschalten" : "Aktivieren";
+      updatePreviewToggle(found);
     }
     if (!item.catalog) {
       els.prevHint.textContent = "Für Built-in-Cosmetics gibt es keine Katalog-Vorschau.";
@@ -294,9 +354,11 @@
       if (previewToken !== item.token) return;
       els.prevImg.classList.remove("loaded");
       els.prevFallback.classList.remove("hidden");
-      els.prevHint.textContent = data && !data.externalInstalled
-        ? "Vorschau erscheint nach dem Full-Cosmetics-Install und einem Minecraft-Neustart."
-        : "Keine Vorschau für dieses Cosmetic verfügbar.";
+      if (!isOwned(item.token)) {
+        els.prevHint.textContent = data && !data.externalInstalled
+          ? "Vorschau erscheint nach dem Full-Cosmetics-Install."
+          : "Keine Vorschau für dieses Cosmetic verfügbar.";
+      }
     };
     els.prevImg.src = url;
   }
@@ -311,9 +373,7 @@
   function updatePrevModal() {
     if (!previewToken) return;
     const found = findItem(previewToken);
-    if (!found) return;
-    els.prevToggle.classList.toggle("active", !!found.item.active);
-    els.prevToggle.textContent = found.item.active ? "Ausschalten" : "Aktivieren";
+    if (found) updatePreviewToggle(found);
   }
 
   function setIgnNote(text, ok = false) {
@@ -361,7 +421,8 @@
       }
       ignModalOpen = false;
       els.ignModal.classList.add("hidden");
-      await refreshNow();
+      await refreshNow(true);
+      scheduleRefresh(900);
     } catch (_) {
       setIgnNote("Keine Verbindung zum PC.", false);
     } finally {
@@ -378,7 +439,7 @@
     els.ignBtn.classList.toggle("missing", !ign);
     els.ignBtn.classList.toggle("mismatch", mismatch);
     els.ignBtn.title = ign
-      ? (mismatch ? "IGN " + ign + " passt nicht zu " + player : "IGN: " + ign)
+      ? (mismatch ? "IGN " + ign + " passt nicht zu " + player : "IGN: " + ign + " · " + player)
       : "Minecraft-IGN eingeben";
     if (!ign) {
       const active = Number(data.active || 0);
@@ -412,24 +473,26 @@
       openIgnModal();
     } else if (res.error === "ign_mismatch") {
       toast("IGN " + (res.ign || "") + " passt nicht zu " + (res.playerName || "?"), true);
+    } else if (res.error === "owned") {
+      toast((res.name || "Cosmetic") + " hat der User schon – gesperrt", true);
     } else {
       toast(res.error || "Aktion fehlgeschlagen", true);
     }
     return true;
   }
 
-  function escapeHtml(text) {
-    return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  }
-
   function renderData(next, fullBuild = false) {
     data = next;
-    const key = computeStructureKey(next.groups);
+    ownedSet = new Set(next.owned || []);
+    const key = computeStructureKey(next);
     if (fullBuild || key !== structureKey) {
       structureKey = key;
-      if (!next.groups.some((g) => g.id === activeChip) && activeChip !== "ALL") activeChip = "ALL";
+      if (activeChip !== "ALL" && !next.groups.some((g) => g.id === activeChip)) activeChip = "ALL";
+      rebuildIndex();
       buildChips();
       buildSections();
+    } else {
+      rebuildIndex();
     }
     applyState();
     updatePrevModal();
@@ -440,19 +503,28 @@
   function applyState() {
     if (!data) return;
     let activeTotal = 0;
-    const activeByGroup = new Map();
     for (const group of data.groups) {
-      const activeToken = group.items.find((i) => i.active)?.token;
-      activeByGroup.set(group.id, activeToken || null);
-      const count = group.items.filter((i) => i.active).length;
+      let count = 0;
+      for (const item of group.items) {
+        const owned = ownedSet.has(item.token);
+        const active = !!item.active && !owned;
+        if (active) count++;
+        const card = cardIndex.get(item.token);
+        if (!card) continue;
+        if (card.classList.contains("active") !== active) card.classList.toggle("active", active);
+        if (card.classList.contains("owned") !== owned) card.classList.toggle("owned", owned);
+        const tag = card.querySelector(".tag");
+        if (tag) {
+          const label = owned ? "Hat User schon" : (item.catalog ? "Katalog" : "Built-in");
+          if (tag.textContent !== label) tag.textContent = label;
+        }
+      }
       activeTotal += count;
-      const countEl = els.sections.querySelector(`[data-count="${group.id}"]`);
-      if (countEl) countEl.textContent = `${count}/${group.items.length}`;
-    }
-    for (const card of els.sections.querySelectorAll(".card")) {
-      const token = card.dataset.token;
-      const found = findItem(token);
-      card.classList.toggle("active", !!(found && found.item.active));
+      const countEl = els.sections.querySelector(`[data-count="${CSS.escape(group.id)}"]`);
+      if (countEl) {
+        const text = `${count}/${group.items.length}`;
+        if (countEl.textContent !== text) countEl.textContent = text;
+      }
     }
     els.activeCount.textContent = String(activeTotal);
     els.totalCount.textContent = String(data.total);
@@ -508,9 +580,7 @@
       }
       if (res && res.ok) {
         toast("Full-Cosmetics übertragen – Minecraft neu starten ✦");
-        if (data) data.restartRequired = true;
-        renderFullCard();
-        refreshNow();
+        refreshNow(true);
       } else {
         toast((res && res.error) || "Übertragung fehlgeschlagen", true);
         renderFullCard();
@@ -534,13 +604,15 @@
       const groupId = section.dataset.group;
       const chipOk = activeChip === "ALL" || activeChip === groupId;
       let visibleInSection = 0;
-      for (const card of section.querySelectorAll(".card")) {
+      const cards = section.querySelectorAll(".card");
+      for (const card of cards) {
         const ok = chipOk && (!q || card.dataset.name.includes(q) || card.dataset.group.toLowerCase().includes(q));
-        card.classList.toggle("hidden", !ok);
+        if (card.classList.contains("hidden") === ok) card.classList.toggle("hidden", !ok);
         if (ok) visibleInSection++;
       }
       const hideSection = !chipOk || (q && visibleInSection === 0);
-      section.style.display = hideSection ? "none" : "";
+      const display = hideSection ? "none" : "";
+      if (section.style.display !== display) section.style.display = display;
       shown += visibleInSection;
     }
     let empty = els.sections.querySelector(".empty");
@@ -560,8 +632,12 @@
   async function onToggle(token, card) {
     const found = findItem(token);
     if (!found) return;
+    if (isOwned(token)) {
+      haptic(18);
+      toast(found.item.name + " hat der User schon – gesperrt", true);
+      return;
+    }
     const wasActive = found.item.active;
-    // optimistic update: instant UI feedback
     lastActionAt = Date.now();
     for (const item of found.group.items) item.active = false;
     if (!wasActive) found.item.active = true;
@@ -585,13 +661,13 @@
       setOnline(true);
       toast(wasActive ? `${found.item.name} ausgezogen` : `${found.item.name} aktiviert ✦`);
       updatePrevModal();
-      scheduleRefresh(160);
+      scheduleRefresh(120);
+      refreshActivity();
       if (!wasActive && data && !data.ign && !ignModalOpen) {
         openIgnModal();
         setIgnNote("Cosmetics ausgewählt – jetzt IGN eingeben, damit der Account sie bekommt.", true);
       }
     } catch (_) {
-      // revert
       found.item.active = wasActive;
       applyState();
       setOnline(false);
@@ -615,8 +691,9 @@
         return;
       }
       setOnline(true);
-      toast("Alle Kategorien aktiviert ✦");
-      await refreshNow();
+      toast("Alle freien Kategorien aktiviert ✦");
+      await refreshNow(true);
+      refreshActivity();
       if (data && !data.ign && !ignModalOpen) {
         openIgnModal();
         setIgnNote("Cosmetics ausgewählt – jetzt IGN eingeben, damit der Account sie bekommt.", true);
@@ -643,7 +720,8 @@
       }
       setOnline(true);
       toast("Alles ausgezogen");
-      await refreshNow();
+      await refreshNow(true);
+      refreshActivity();
     } catch (_) {
       setOnline(false);
       toast("Konnte nicht ausschalten", true);
@@ -652,13 +730,18 @@
     }
   }
 
-  async function refreshNow() {
+  async function refreshNow(force = false) {
     if (pending > 0) return;
     try {
-      const next = await api("/api/state");
+      const result = await fetchState(force);
       if (pending > 0) return;
+      if (result.notModified) {
+        setOnline(true);
+        if (!data) return refreshNow(true);
+        return;
+      }
       setOnline(true);
-      renderData(next);
+      renderData(result.data);
     } catch (_) {
       setOnline(false);
     }
@@ -667,15 +750,71 @@
   function scheduleRefresh(delay = 0) {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(async () => {
-      if (pending === 0 && Date.now() - lastActionAt > 220) {
+      if (pending === 0 && Date.now() - lastActionAt > 180) {
         await refreshNow();
       }
-      scheduleRefresh(900);
-    }, delay || 900);
+      scheduleRefresh(1800);
+    }, delay || 1800);
   }
 
   function startPolling() {
     scheduleRefresh(200);
+  }
+
+  // ---------- Online & API activity ----------
+  function renderActivity(activity) {
+    if (!activity || !activity.ok) return;
+    const local = activity.local || {};
+    const apiInfo = activity.api || {};
+    const logs = activity.logs || [];
+    const players = apiInfo.players || [];
+    const sig = JSON.stringify([
+      local.name, local.running, local.server, apiInfo.ok, apiInfo.entries, apiInfo.error,
+      players.map((p) => p.name + ":" + p.target).join(","),
+      logs.length ? logs[logs.length - 1].t : 0, logs.length,
+    ]);
+    if (sig === activitySig) return;
+    activitySig = sig;
+
+    const localLine = local.running
+      ? `<div class="online-row"><span class="online-dot on"></span><b>${escapeHtml(local.name || local.ign || "Spieler")}</b><small>${escapeHtml(local.server || "Minecraft läuft")}</small></div>`
+      : `<div class="online-row"><span class="online-dot"></span><b>${escapeHtml(local.name || local.ign || "Kein Spieler")}</b><small>Minecraft aus</small></div>`;
+    const playerLines = players.length
+      ? players.map((p) => `<div class="online-row"><span class="online-dot api"></span><b>${escapeHtml(p.name)}</b><small>${p.target ? "Ziel-User" : "Loadout in API"}</small></div>`).join("")
+      : `<div class="online-row muted"><span class="online-dot"></span><small>Keine Loadouts in der API</small></div>`;
+    els.onlineList.innerHTML = localLine + playerLines;
+
+    const statusOk = apiInfo.ok === true;
+    els.apiMeta.textContent = apiInfo.url || "";
+    els.apiStatus.innerHTML = statusOk
+      ? `<span class="api-pill ok">API online</span><span>${Number(apiInfo.entries || 0)} Loadout(s)</span><span>${apiInfo.lastAt ? new Date(apiInfo.lastAt).toLocaleTimeString("de-DE") : ""}</span>`
+      : `<span class="api-pill err">API ${apiInfo.ok === false ? "Fehler" : "…"}</span><span>${escapeHtml(apiInfo.error || "")}</span>`;
+
+    if (!logs.length) {
+      els.apiLogs.innerHTML = `<div class="log-row muted">Noch keine Ereignisse</div>`;
+      return;
+    }
+    const rows = [];
+    for (let i = logs.length - 1; i >= Math.max(0, logs.length - 40); i--) {
+      const entry = logs[i];
+      const time = new Date(entry.t).toLocaleTimeString("de-DE");
+      rows.push(`<div class="log-row"><span>${time}</span><p>${escapeHtml(entry.msg)}</p></div>`);
+    }
+    els.apiLogs.innerHTML = rows.join("");
+  }
+
+  async function refreshActivity() {
+    try {
+      const activity = await api("/api/activity");
+      renderActivity(activity);
+    } catch (_) {
+      if (els.apiStatus) {
+        els.apiStatus.innerHTML = `<span class="api-pill err">Offline</span>`;
+      }
+    } finally {
+      clearTimeout(activityTimer);
+      activityTimer = setTimeout(refreshActivity, 4000);
+    }
   }
 
   // ---------- Confetti ----------
@@ -755,18 +894,19 @@
     if (event.target === els.prevModal) closePreview();
   });
   els.prevToggle.addEventListener("click", async () => {
-    if (!previewToken) return;
-    const card = els.sections.querySelector(`.card[data-token="${CSS.escape(previewToken)}"]`);
+    if (!previewToken || els.prevToggle.disabled) return;
     const token = previewToken;
+    const card = cardIndex.get(token) || null;
     await onToggle(token, card);
     updatePrevModal();
   });
   els.clearBtn.addEventListener("click", onClear);
-  els.retryBtn.addEventListener("click", () => refreshNow());
+  els.retryBtn.addEventListener("click", () => { refreshNow(true); refreshActivity(); });
   els.search.addEventListener("input", () => {
     query = els.search.value;
     els.searchClear.classList.toggle("hidden", !query);
-    applyFilters();
+    clearTimeout(queryTimer);
+    queryTimer = setTimeout(applyFilters, 110);
   });
   els.searchClear.addEventListener("click", () => {
     els.search.value = "";
@@ -792,17 +932,10 @@
 
   async function boot() {
     resizeFx();
-    try {
-      const next = await api("/api/state");
-      els.loading.classList.add("hidden");
-      setOnline(true);
-      renderData(next, true);
-    } catch (_) {
-      els.loading.classList.add("hidden");
-      setOnline(false);
-    }
+    await refreshNow(true);
+    els.loading.classList.add("hidden");
     startPolling();
-
+    refreshActivity();
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }

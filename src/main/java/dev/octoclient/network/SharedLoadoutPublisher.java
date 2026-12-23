@@ -208,6 +208,7 @@ public final class SharedLoadoutPublisher {
                URI.create("https://api.mojang.com/users/profiles/minecraft/" + URLEncoder.encode(ign, StandardCharsets.UTF_8))
             )
             .timeout(Duration.ofSeconds(8L))
+            .header("User-Agent", "OctoClient/2.3")
             .GET()
             .build();
          HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -238,7 +239,8 @@ public final class SharedLoadoutPublisher {
    }
 
    private static boolean send(String method, String path, String body) throws Exception {
-      HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(apiUrl() + path)).timeout(Duration.ofSeconds(10L));
+      HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(apiUrl() + path)).timeout(Duration.ofSeconds(10L))
+         .header("User-Agent", "OctoClient/2.3");
       String token = apiToken();
       if (!token.isEmpty()) {
          builder.header("Authorization", "Bearer " + token);

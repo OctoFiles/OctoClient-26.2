@@ -12,7 +12,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" href="/icon-192.png">
   <link rel="apple-touch-icon" href="/icon-180.png">
-  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/app.css?v=23">
 </head>
 <body>
   <canvas id="fx" aria-hidden="true"></canvas>
@@ -95,6 +95,27 @@
       <button id="ignWarnBtn" class="btn ghost small">IGN eingeben</button>
     </div>
 
+    <section id="activityCard" class="activity glass">
+      <div class="activity-head">
+        <div>
+          <span class="eyebrow">LIVE · API</span>
+          <h3>Online &amp; Aktivität</h3>
+        </div>
+        <div id="apiStatus" class="api-status"></div>
+      </div>
+      <div class="activity-cols">
+        <div class="activity-block">
+          <span class="block-title">Online</span>
+          <div id="onlineList" class="online-list"></div>
+        </div>
+        <div class="activity-block">
+          <span class="block-title">API-Log</span>
+          <div id="apiLogs" class="api-logs"></div>
+        </div>
+      </div>
+      <div id="apiMeta" class="api-meta"></div>
+    </section>
+
     <div class="search-row">
       <div class="search-box glass">
         <span class="search-ico">⌕</span>
@@ -151,6 +172,6 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=23"></script>
 </body>
 </html>

@@ -9,6 +9,9 @@ for any IGN to the public OctoClient cosmetics API.
 
 from __future__ import annotations
 
+import collections
+import gzip
+import hashlib
 import io
 import json
 import os
@@ -27,7 +30,8 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "2.2"
+VERSION = "2.3"
+USER_AGENT = "OctoClient/2.3"
 PORT = 8765
 DISCOVERY_PORT = 8766
 NTFY_TOPIC = "octoclient-remote-9f2c7ab41d6e4c83"
@@ -58,7 +62,12 @@ STATIC_FILES = {
     "/icon-180.png": "icon-180.png",
     "/icon-maskable-512.png": "icon-maskable-512.png",
 }
-GROUP_ORDER = ["CAPE", "BANDANA", "WINGS", "HAT", "ACCESSORY", "AURA", "HALO", "COLORED_NAME", "NAME_TEXT"]
+GROUP_ORDER = [
+    "CAPE", "BANDANA", "WINGS", "HAT", "ACCESSORY", "AURA", "HALO", "COLORED_NAME", "NAME_TEXT",
+    "SHIELD", "SPRAY", "PET", "PLAYER_PET", "MASK", "EYES", "MOUTH", "NOSE", "EARS", "NECK",
+    "TAIL", "BACK", "BOOTS", "BELT", "BOW", "SWORD", "PROJECTILE", "ARM_BAND",
+    "BLC_NAMETAG_ICON", "INSIDER_NAMETAG_ICON", "INSIDER_NAMETAG_BORDER",
+]
 GROUP_LABELS = {
     "CAPE": "Capes",
     "BANDANA": "Bandanas",
@@ -69,13 +78,36 @@ GROUP_LABELS = {
     "HALO": "Halo",
     "COLORED_NAME": "Namensfarbe",
     "NAME_TEXT": "Name Text",
+    "SHIELD": "Schilde",
+    "SPRAY": "Sprays",
+    "PET": "Pets",
+    "PLAYER_PET": "Spieler-Pets",
+    "MASK": "Masken",
+    "EYES": "Augen",
+    "MOUTH": "Mund",
+    "NOSE": "Nasen",
+    "EARS": "Ohren",
+    "NECK": "Hals",
+    "TAIL": "Schwänze",
+    "BACK": "Rücken",
+    "BOOTS": "Schuhe",
+    "BELT": "Gürtel",
+    "BOW": "Bögen",
+    "SWORD": "Schwerter",
+    "PROJECTILE": "Projektile",
+    "ARM_BAND": "Armbänder",
+    "BLC_NAMETAG_ICON": "Nametag-Icons",
+    "INSIDER_NAMETAG_ICON": "Insider-Icons",
+    "INSIDER_NAMETAG_BORDER": "Insider-Rahmen",
 }
 SHORT_CODES = "AB=ARM_BAND,AU=AURA,BK=BACK,BN=BANDANA,BL=BELT,BC=BLC_NAMETAG_ICON,BT=BOOTS,BW=BOW,CP=CAPE,EA=EARS,EY=EYES,HT=HAT,IB=INSIDER_NAMETAG_BORDER,II=INSIDER_NAMETAG_ICON,MK=MASK,MO=MOUTH,NK=NECK,NS=NOSE,PT=PET,PP=PLAYER_PET,PJ=PROJECTILE,SH=SHIELD,SP=SPRAY,SD=SWORD,TL=TAIL,WG=WINGS"
 TYPE_TO_CODE = {}
+CODE_TO_TYPE = {}
 for _pair in SHORT_CODES.split(","):
     if "=" in _pair:
         _code, _type = _pair.split("=", 1)
         TYPE_TO_CODE[_type] = _code
+        CODE_TO_TYPE[_code] = _type
 
 LOCK = threading.Lock()
 STATE = {
@@ -90,9 +122,20 @@ JAR_CACHE: dict[str, bytes] = {}
 CATALOG: list[dict] = []
 CATALOG_BY_KEY: dict[str, dict] = {}
 LAST_SHARED_UUID = ""
+CATALOG_REV = ""
+OWNED: set[str] = set()
+BASE_LOADOUT = ""
+OWNED_NAME = ""
+OWNED_IGN = ""
+LOGS: collections.deque = collections.deque(maxlen=160)
+UUID_CACHE: dict[str, tuple[str, str]] = {}
+KNOWN_NAMES: dict[str, str] = {}
+API_PLAYERS: list[dict] = []
+API_STATUS = {"ok": None, "entries": 0, "lastAt": 0, "error": ""}
 
 
 def log(message: str) -> None:
+    LOGS.append({"t": int(time.time() * 1000), "msg": message})
     print(f"[OctoClient-Control] {message}", flush=True)
 
 
@@ -168,6 +211,10 @@ def load_catalog() -> None:
 
     CATALOG = entries
     CATALOG_BY_KEY = by_key
+    global CATALOG_REV
+    CATALOG_REV = hashlib.sha1(
+        "|".join(f"{e['type']}:{e['id']}:{e['name']}:{e['texture']}" for e in entries).encode("utf-8")
+    ).hexdigest()[:12]
 
 
 def loadout_path(config: Path) -> Path:
@@ -215,6 +262,8 @@ def build_state() -> dict:
     with LOCK:
         selection = list(STATE["selection"])
         ign = STATE["ign"]
+        owned = sorted(OWNED)
+        owned_name = OWNED_NAME
     selected = set(selection)
     grouped: dict[str, list[dict]] = {}
     order: list[str] = []
@@ -261,8 +310,11 @@ def build_state() -> dict:
         "externalInstalled": external_installed(),
         "restartRequired": bool(STATE["restart_required"]) and not external_installed(),
         "ign": ign,
-        "playerName": "",
-        "ignMatches": False,
+        "playerName": owned_name,
+        "ignMatches": bool(ign) and bool(owned_name) and ign.lower() == owned_name.lower(),
+        "owned": owned,
+        "ownedName": owned_name,
+        "catalogRev": CATALOG_REV,
         "groups": groups,
         "urls": urls,
         "standalone": True,
@@ -290,25 +342,120 @@ def shared_api_token() -> str:
     return str(api_config().get("token", "") or "").strip()
 
 
-def resolve_uuid(ign: str) -> tuple[str, str] | None:
-    url = "https://api.mojang.com/users/profiles/minecraft/" + urllib.parse.quote(ign)
+def http_json(method: str, url: str, payload: dict | None = None, timeout: float = 10.0) -> tuple[int, dict]:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(url, data=data, method=method)
+    request.add_header("User-Agent", USER_AGENT)
+    request.add_header("Accept", "application/json")
+    if data is not None:
+        request.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(url, timeout=8) as response:
-            data = json.loads(response.read().decode("utf-8"))
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read().decode("utf-8", "replace")
+            try:
+                parsed = json.loads(body) if body else {}
+            except ValueError:
+                parsed = {"raw": body[:200]}
+            return response.status, parsed if isinstance(parsed, dict) else {"data": parsed}
+    except urllib.error.HTTPError as error:
+        try:
+            body = error.read().decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            body = ""
+        return error.code, {"error": body[:200]}
+    except (urllib.error.URLError, OSError) as error:
+        return 0, {"error": str(error)}
+
+
+def resolve_uuid(ign: str) -> tuple[str, str] | None:
+    key = ign.strip().lower()
+    cached = UUID_CACHE.get(key)
+    if cached:
+        return cached
+    url = "https://api.mojang.com/users/profiles/minecraft/" + urllib.parse.quote(ign)
+    status, data = http_json("GET", url, timeout=8.0)
+    if status == 200:
         raw = str(data.get("id", ""))
         name = str(data.get("name", ign))
         if len(raw) == 32:
             raw = f"{raw[0:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:]}"
         if raw:
+            UUID_CACHE[key] = (raw, name)
+            remember_name(raw, name)
             return raw, name
-    except (urllib.error.URLError, ValueError, OSError):
-        pass
     return None
+
+
+def names_path() -> Path:
+    return PRIMARY_CONFIG / "octoclient_mobile_names.json"
+
+
+def load_names() -> None:
+    try:
+        path = names_path()
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                KNOWN_NAMES.update({str(k): str(v) for k, v in data.items()})
+    except (ValueError, OSError):
+        pass
+
+
+def remember_name(uuid: str, name: str) -> None:
+    if not uuid or not name or KNOWN_NAMES.get(uuid) == name:
+        return
+    KNOWN_NAMES[uuid] = name
+    try:
+        path = names_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(KNOWN_NAMES, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def loadout_field(loadout: str) -> str:
+    if not loadout:
+        return ""
+    fields = loadout.split("|")
+    return fields[13] if len(fields) > 13 else ""
+
+
+def decode_catalog_selection(field: str) -> list[str]:
+    tokens: list[str] = []
+    field = (field or "").strip()
+    if not field:
+        return tokens
+    if field.startswith("~"):
+        for part in field[1:].split(","):
+            part = part.strip()
+            if len(part) > 2 and part[:2] in CODE_TO_TYPE:
+                tokens.append(f"{CODE_TO_TYPE[part[:2]]}:{part[2:]}")
+    else:
+        for part in field.split(","):
+            part = part.strip()
+            if ":" in part:
+                tokens.append(part)
+    return [token for token in tokens if token in CATALOG_BY_KEY]
+
+
+def merge_loadout(existing: str, tokens: list[str]) -> str:
+    catalog_selection = encode_catalog_selection(tokens)
+    fields = existing.split("|") if existing else []
+    if len(fields) < 14:
+        fields = ["", "", "0", "0", "0", "0", "0", "0", "Ring", "", "", "", "", catalog_selection]
+    else:
+        fields[13] = catalog_selection
+    while len(fields) < 21:
+        fields.append("")
+    if not fields[14]:
+        fields[14:21] = ["0", "1", "0", "16777215", "Bounce", "0.18", ""]
+    fields = [str(part).replace("\n", " ").replace("\r", " ")[:120] for part in fields[:32]]
+    return "|".join(fields)
 
 
 def encode_catalog_selection(tokens: list[str]) -> str:
     by_type: dict[str, str] = {}
-    for token in sorted(tokens):
+    for token in tokens:
         entry = CATALOG_BY_KEY.get(token)
         if entry and entry["type"] not in by_type:
             by_type[entry["type"]] = token
@@ -343,6 +490,8 @@ def shared_loadout_string(tokens: list[str]) -> str:
 def shared_request(method: str, path: str, payload: dict | None = None) -> bool:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(shared_api_url() + path, data=data, method=method)
+    request.add_header("User-Agent", USER_AGENT)
+    request.add_header("Accept", "application/json")
     if data is not None:
         request.add_header("Content-Type", "application/json")
     token = shared_api_token()
@@ -350,9 +499,15 @@ def shared_request(method: str, path: str, payload: dict | None = None) -> bool:
         request.add_header("Authorization", f"Bearer {token}")
     try:
         with urllib.request.urlopen(request, timeout=10) as response:
-            return 200 <= response.status < 300
+            status = response.status
+            ok = 200 <= status < 300
+            log(f"API {method} {path.split('?')[0]} → {status}")
+            return ok
+    except urllib.error.HTTPError as error:
+        log(f"API {method} {path.split('?')[0]} → {error.code} Fehler")
+        return False
     except (urllib.error.URLError, OSError) as error:
-        log(f"Shared API {method} {path} fehlgeschlagen: {error}")
+        log(f"API {method} {path.split('?')[0]} fehlgeschlagen: {error}")
         return False
 
 
@@ -367,24 +522,49 @@ def publish_shared_async() -> None:
     threading.Thread(target=publish_shared, args=(ign, tokens), daemon=True).start()
 
 
+def fetch_existing_loadout(ign: str, update_state: bool = True) -> tuple[str, str, str, list[str]] | None:
+    global OWNED, BASE_LOADOUT, OWNED_NAME, OWNED_IGN
+    profile = resolve_uuid(ign)
+    if not profile:
+        return None
+    uuid, name = profile
+    status, data = http_json("GET", f"{shared_api_url()}/v1/loadouts?uuid={urllib.parse.quote(uuid)}", timeout=10.0)
+    if status == 0 or status // 100 != 2:
+        log(f"API GET bestehendes Loadout fehlgeschlagen: {status or data.get('error')}")
+        return None
+    loadout = ""
+    loadouts = data.get("loadouts") if isinstance(data, dict) else None
+    if isinstance(loadouts, dict):
+        loadout = str(loadouts.get(uuid, "") or "")
+    tokens = decode_catalog_selection(loadout_field(loadout))
+    if update_state:
+        with LOCK:
+            OWNED = set(tokens)
+            BASE_LOADOUT = loadout
+            OWNED_NAME = name
+            OWNED_IGN = ign
+        log(f"{name} hat bereits {len(tokens)} Cosmetic(s) – diese sind gesperrt")
+    return uuid, name, loadout, tokens
+
+
+def on_ign_changed(ign: str) -> None:
+    fetched = fetch_existing_loadout(ign)
+    if fetched is None:
+        return
+    with LOCK:
+        owned = set(OWNED)
+        selection = [token for token in STATE["selection"] if token not in owned]
+        if selection != STATE["selection"]:
+            STATE["selection"] = selection
+            write_state_files()
+        tokens = list(selection)
+    publish_shared(ign, tokens)
+
+
 def publish_shared(ign: str, tokens: list[str]) -> None:
-    global LAST_SHARED_UUID
+    global LAST_SHARED_UUID, OWNED, BASE_LOADOUT, OWNED_NAME, OWNED_IGN
     try:
-        if not tokens:
-            stored = ""
-            path = shared_state_path()
-            if path.is_file():
-                try:
-                    stored = str(json.loads(path.read_text(encoding="utf-8")).get("uuid", ""))
-                except (ValueError, OSError):
-                    stored = ""
-            uuid = LAST_SHARED_UUID or stored
-            if uuid and shared_request("DELETE", f"/v1/loadouts/{uuid}"):
-                LAST_SHARED_UUID = ""
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps({"uuid": ""}), encoding="utf-8")
-                log(f"Shared API: Loadout entfernt für {uuid}")
-            return
+        ign = (ign or "").strip()
         if not ign:
             return
         profile = resolve_uuid(ign)
@@ -392,12 +572,51 @@ def publish_shared(ign: str, tokens: list[str]) -> None:
             log(f"Shared API: IGN nicht gefunden: {ign}")
             return
         uuid, name = profile
-        loadout = shared_loadout_string(tokens)
+        with LOCK:
+            need_fetch = OWNED_IGN != ign
+            base = BASE_LOADOUT
+            owned = set(OWNED)
+        if need_fetch:
+            fetched = fetch_existing_loadout(ign)
+            if fetched is None:
+                log("Shared API: Bestehendes Loadout nicht abrufbar – nichts überschrieben")
+                return
+            uuid, name, base, owned_tokens = fetched
+            owned = set(owned_tokens)
+        by_type: dict[str, str] = {}
+        for token in sorted(owned):
+            entry = CATALOG_BY_KEY.get(token)
+            if entry:
+                by_type[entry["type"]] = token
+        selected = [token for token in tokens if token not in owned]
+        for token in selected:
+            entry = CATALOG_BY_KEY.get(token)
+            if entry:
+                by_type[entry["type"]] = token
+        merged = list(by_type.values())
+        path = shared_state_path()
+        if not merged and not base:
+            stored = ""
+            if path.is_file():
+                try:
+                    stored = str(json.loads(path.read_text(encoding="utf-8")).get("uuid", ""))
+                except (ValueError, OSError):
+                    stored = ""
+            remove_uuid = LAST_SHARED_UUID or stored
+            if remove_uuid and shared_request("DELETE", f"/v1/loadouts/{remove_uuid}"):
+                LAST_SHARED_UUID = ""
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({"uuid": ""}), encoding="utf-8")
+                log(f"Shared API: Loadout entfernt für {remove_uuid}")
+            return
+        loadout = merge_loadout(base, merged)
         payload = {"uuid": uuid, "name": name, "loadout": loadout}
         if shared_request("POST", "/v1/loadouts", payload):
             LAST_SHARED_UUID = uuid
-            shared_state_path().write_text(json.dumps({"uuid": uuid}), encoding="utf-8")
-            log(f"Shared API: Loadout für {name} veröffentlicht")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"uuid": uuid}), encoding="utf-8")
+            remember_name(uuid, name)
+            log(f"Loadout für {name} veröffentlicht ({len(merged)} Cosmetic(s))")
     except Exception as error:  # noqa: BLE001
         log(f"Shared API Fehler: {error}")
 
@@ -444,6 +663,7 @@ def announce_tunnel() -> None:
         return
     body = f"octo-v1|{PUBLIC_URL}|{ACCESS_KEY}".encode("utf-8")
     request = urllib.request.Request(f"https://ntfy.sh/{NTFY_TOPIC}", data=body, method="POST")
+    request.add_header("User-Agent", USER_AGENT)
     request.add_header("Content-Type", "text/plain")
     try:
         with urllib.request.urlopen(request, timeout=8):
@@ -593,6 +813,10 @@ def handle_toggle(token: str) -> dict:
     entry = CATALOG_BY_KEY.get(token)
     if not entry:
         return {"ok": False, "error": "unknown cosmetic"}
+    with LOCK:
+        if token in OWNED:
+            log(f"Gesperrt: {entry['name']} hat der User schon")
+            return {"ok": False, "error": "owned", "name": entry["name"]}
     group = entry["type"]
     with LOCK:
         selection = list(STATE["selection"])
@@ -614,11 +838,13 @@ def handle_toggle(token: str) -> dict:
 def handle_all() -> dict:
     with LOCK:
         selection = list(STATE["selection"])
-        selected = set(selection)
         chosen_groups = {item.split(":", 1)[0] for item in selection}
+        owned_groups = {item.split(":", 1)[0] for item in OWNED}
         groups: dict[str, str] = {}
         for entry in CATALOG:
             token = f"{entry['type']}:{entry['id']}"
+            if entry["type"] in owned_groups:
+                continue
             if entry["type"] not in chosen_groups and entry["type"] not in groups:
                 groups[entry["type"]] = token
         selection.extend(groups.values())
@@ -646,9 +872,8 @@ def handle_ign(ign: str) -> dict:
     with LOCK:
         STATE["ign"] = ign
         write_state_files()
-        tokens = list(STATE["selection"])
-    publish_shared_async()
     log(f"IGN gesetzt auf {ign}")
+    threading.Thread(target=on_ign_changed, args=(ign,), daemon=True).start()
     return {"ok": True, "ign": ign, "playerName": "", "ignMatches": False}
 
 
@@ -760,7 +985,23 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "unauthorized"})
                 return
         if path == "/api/state":
-            self.send_json(build_state())
+            etag = state_etag()
+            if (self.headers.get("If-None-Match") or "").strip() == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = json.dumps(build_state(), ensure_ascii=False).encode("utf-8")
+            extra = {"ETag": etag}
+            if "gzip" in (self.headers.get("Accept-Encoding") or "").lower() and len(body) > 1024:
+                body = gzip.compress(body, 5)
+                extra["Content-Encoding"] = "gzip"
+            self.send_bytes(200, "application/json; charset=utf-8", body, extra)
+            return
+        if path == "/api/activity":
+            self.send_json(build_activity())
             return
         if path == "/api/preview":
             token = query.get("token", [""])[0]
@@ -822,9 +1063,122 @@ def check_key(key: str) -> bool:
     return not ACCESS_KEY or ACCESS_KEY == (key or "").strip()
 
 
+def state_etag() -> str:
+    with LOCK:
+        raw = json.dumps(
+            [
+                STATE["ign"],
+                sorted(STATE["selection"]),
+                sorted(OWNED),
+                OWNED_NAME,
+                CATALOG_REV,
+                bool(STATE["restart_required"]),
+                external_installed(),
+            ],
+            ensure_ascii=False,
+        )
+    return '"' + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16] + '"'
+
+
+def read_presence() -> dict:
+    best: dict = {}
+    best_at = 0
+    for config in CONFIG_DIRS:
+        path = config / "octoclient_presence.json"
+        try:
+            if path.is_file():
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and int(data.get("at", 0) or 0) >= best_at:
+                    best = data
+                    best_at = int(data.get("at", 0) or 0)
+        except (ValueError, OSError):
+            pass
+    return best
+
+
+def refresh_api_view() -> None:
+    global API_PLAYERS, API_STATUS
+    with LOCK:
+        target_ign = STATE["ign"]
+    uuids = list(KNOWN_NAMES.keys())
+    if target_ign:
+        profile = resolve_uuid(target_ign)
+        if profile and profile[0] not in uuids:
+            uuids.append(profile[0])
+    if not uuids:
+        previous = API_STATUS.get("entries")
+        API_PLAYERS = []
+        API_STATUS = {"ok": True, "entries": 0, "lastAt": int(time.time() * 1000), "error": ""}
+        if previous:
+            log("API: 0 Loadout(s) aktiv")
+        return
+    query = "&".join("uuid=" + urllib.parse.quote(uuid) for uuid in uuids[:100])
+    status, data = http_json("GET", f"{shared_api_url()}/v1/loadouts?{query}", timeout=8.0)
+    if status // 100 != 2 or not isinstance(data.get("loadouts"), dict):
+        API_STATUS = {"ok": False, "entries": API_STATUS.get("entries", 0), "lastAt": int(time.time() * 1000), "error": str(data.get("error", status))[:120]}
+        return
+    loadouts = data["loadouts"]
+    players = []
+    for uuid in loadouts:
+        name = KNOWN_NAMES.get(uuid, "")
+        players.append({"uuid": uuid, "name": name or ("Spieler " + uuid[:8])})
+    players.sort(key=lambda p: p["name"].lower())
+    previous = API_STATUS.get("entries")
+    API_PLAYERS = players
+    API_STATUS = {"ok": True, "entries": len(players), "lastAt": int(time.time() * 1000), "error": ""}
+    if previous is not None and previous != len(players):
+        log(f"API: {len(players)} Loadout(s) aktiv")
+
+
+def api_monitor_loop() -> None:
+    while True:
+        try:
+            refresh_api_view()
+        except Exception as error:  # noqa: BLE001
+            API_STATUS["ok"] = False
+            API_STATUS["error"] = str(error)[:120]
+        time.sleep(12)
+
+
+def build_activity() -> dict:
+    with LOCK:
+        logs = list(LOGS)[-80:]
+        ign = STATE["ign"]
+        owned_name = OWNED_NAME
+        status = dict(API_STATUS)
+        players = [dict(p) for p in API_PLAYERS]
+    presence = read_presence()
+    now_ms = int(time.time() * 1000)
+    presence_at = int(presence.get("at", 0) or 0)
+    local_running = bool(presence.get("running")) and (now_ms - presence_at < 45000)
+    target_lower = ign.lower()
+    for player in players:
+        player["target"] = bool(target_lower) and (
+            player["name"].lower() == target_lower or player["name"].lower() == owned_name.lower()
+        )
+    return {
+        "ok": True,
+        "time": now_ms,
+        "logs": logs,
+        "local": {
+            "name": owned_name or ign,
+            "ign": ign,
+            "running": local_running,
+            "server": str(presence.get("server", "") or "") if local_running else "",
+            "at": presence_at,
+        },
+        "api": {
+            **status,
+            "url": shared_api_url(),
+            "players": players,
+        },
+    }
+
+
 def main() -> int:
     PRIMARY_CONFIG.mkdir(parents=True, exist_ok=True)
     load_access_key()
+    load_names()
     load_catalog()
     load_state()
     if STATE["ign"] or STATE["selection"]:
@@ -838,8 +1192,9 @@ def main() -> int:
     threading.Thread(target=discovery_thread, daemon=True).start()
     threading.Thread(target=tunnel_thread, daemon=True).start()
     threading.Thread(target=announce_thread, daemon=True).start()
-    if STATE["ign"] and STATE["selection"]:
-        publish_shared_async()
+    threading.Thread(target=api_monitor_loop, daemon=True).start()
+    if STATE["ign"]:
+        threading.Thread(target=on_ign_changed, args=(STATE["ign"],), daemon=True).start()
     log(f"Steuerungsdienst läuft auf http://0.0.0.0:{PORT} (ohne Minecraft)")
     try:
         server.serve_forever()

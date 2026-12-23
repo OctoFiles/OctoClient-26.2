@@ -116,6 +116,7 @@ public final class CosmeticApi {
       Builder request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/loadouts"))
          .timeout(Duration.ofSeconds(8L))
          .header("Content-Type", "application/json")
+         .header("User-Agent", "OctoClient/2.3")
          .POST(BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8));
       authorize(request);
       HTTP.sendAsync(request.build(), BodyHandlers.discarding()).whenComplete((response, error) -> {
@@ -139,7 +140,7 @@ public final class CosmeticApi {
 
          HttpRequest request;
          try {
-            Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/loadouts?" + query)).timeout(Duration.ofSeconds(8L)).GET();
+            Builder builder = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/loadouts?" + query)).timeout(Duration.ofSeconds(8L)).header("User-Agent", "OctoClient/2.3").GET();
             authorize(builder);
             request = builder.build();
          } catch (IllegalArgumentException var4) {
@@ -218,6 +219,7 @@ public final class CosmeticApi {
                      URI.create(baseUrl + "/v1/loadouts?uuid=" + URLEncoder.encode(playerId.toString(), StandardCharsets.UTF_8))
                   )
                   .timeout(Duration.ofSeconds(8L))
+                  .header("User-Agent", "OctoClient/2.3")
                   .GET();
                authorize(builder);
                request = builder.build();
