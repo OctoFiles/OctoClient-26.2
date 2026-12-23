@@ -38,6 +38,7 @@ final class CrispText {
    private static final Map<String, Font> FONTS = new HashMap<>();
    private static final Map<String, CrispText.Atlas> ATLASES = new HashMap<>();
    private static final Map<String, CrispText.Atlas> METRICS = new HashMap<>();
+   private static final GuiBatch BATCH = new GuiBatch();
    private static int counter;
 
    private CrispText() {
@@ -147,25 +148,30 @@ final class CrispText {
          matrices.identity();
          matrices.scale(1.0F / ratio, 1.0F / ratio);
 
-         for (int i = 0; i < n; i++) {
-            CrispText.Glyph glyph = glyphs[i];
-            if (glyph.page() >= 0) {
-               Identifier id = atlas.pages.get(glyph.page()).id;
-               context.blit(
-                  RenderPipelines.GUI_TEXTURED,
-                  id,
-                  lefts[i] + glyph.left(),
-                  baseline + glyph.top(),
-                  glyph.u(),
-                  glyph.v(),
-                  glyph.w(),
-                  glyph.h(),
-                  glyph.w(),
-                  glyph.h(),
-                  atlas.size,
-                  atlas.size,
-                  color
-               );
+         float invSize = 1.0F / (float)atlas.size;
+         for (int pageIndex = 0; pageIndex < atlas.pages.size(); pageIndex++) {
+            CrispText.Page page = atlas.pages.get(pageIndex);
+            GuiBatch batch = BATCH.reset();
+            boolean any = false;
+
+            for (int i = 0; i < n; i++) {
+               CrispText.Glyph glyph = glyphs[i];
+               if (glyph.page() != pageIndex) {
+                  continue;
+               }
+
+               int gx = lefts[i] + glyph.left();
+               int gy = baseline + glyph.top();
+               float u1 = glyph.u() * invSize;
+               float v1 = glyph.v() * invSize;
+               float u2 = (glyph.u() + glyph.w()) * invSize;
+               float v2 = (glyph.v() + glyph.h()) * invSize;
+               batch.quad(gx, gy, gx + glyph.w(), gy + glyph.h(), u1, v1, u2, v2, 0);
+               any = true;
+            }
+
+            if (any) {
+               batch.submitTextured(context, RenderPipelines.GUI_TEXTURED, page.id, color);
             }
          }
 

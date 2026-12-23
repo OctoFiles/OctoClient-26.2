@@ -129,6 +129,26 @@ public final class HeriumPanelScreen extends Screen {
       }
    }
 
+   private static java.util.EnumSet<CosmeticKind> ALL_COSMETIC_KINDS;
+   private HCategory cachedCategory;
+   private String cachedSearch;
+   private boolean cachedSecretUnlocked;
+   private List<HModule> cachedModules;
+
+   private static java.util.EnumSet<CosmeticKind> allCosmeticKinds() {
+      if (ALL_COSMETIC_KINDS == null) {
+         java.util.EnumSet<CosmeticKind> present = java.util.EnumSet.noneOf(CosmeticKind.class);
+         for (HModule item : HeriumModules.forTab(HCategory.COSMETICS, "")) {
+            CosmeticKind kind = CosmeticPreview.kindFor(item);
+            if (kind != null) {
+               present.add(kind);
+            }
+         }
+         ALL_COSMETIC_KINDS = present;
+      }
+      return ALL_COSMETIC_KINDS;
+   }
+
    private void layout() {
       HeriumConfig var1 = options();
       float var2 = Math.max(0.5F, Math.min(this.width / 388.0F, this.height / 258.0F));
@@ -491,13 +511,7 @@ public final class HeriumPanelScreen extends Screen {
       int cosmeticRows = 0;
       if (category == HCategory.COSMETICS) {
          var33 = this.filterCosmetics(var33);
-         java.util.EnumSet<CosmeticKind> present = java.util.EnumSet.noneOf(CosmeticKind.class);
-         for (HModule item : (List<HModule>)this.modules()) {
-            CosmeticKind itemKind = CosmeticPreview.kindFor(item);
-            if (itemKind != null) {
-               present.add(itemKind);
-            }
-         }
+         java.util.EnumSet<CosmeticKind> present = allCosmeticKinds();
 
          int chipX = var28;
          int chipY = var5 + 34;
@@ -561,7 +575,18 @@ public final class HeriumPanelScreen extends Screen {
    }
 
    private List<HModule> modules() {
-      return HeriumModules.forTab(category, this.search);
+      boolean unlocked = SecretTabUnlock.isUnlocked();
+      if (this.cachedModules != null
+         && this.cachedCategory == category
+         && this.cachedSecretUnlocked == unlocked
+         && (this.cachedSearch == null ? this.search.isEmpty() : this.cachedSearch.equals(this.search))) {
+         return this.cachedModules;
+      }
+      this.cachedCategory = category;
+      this.cachedSecretUnlocked = unlocked;
+      this.cachedSearch = this.search;
+      this.cachedModules = HeriumModules.forTab(category, this.search);
+      return this.cachedModules;
    }
 
    private static int count(HCategory var0) {
@@ -599,6 +624,9 @@ public final class HeriumPanelScreen extends Screen {
          this.text(var1, cosmetics ? "No cosmetics found" : "No modules found", "geist-medium.ttf", this.gridX + 2, this.gridY + 12, 7.0F, -7434602);
       } else {
          boolean var8 = var3 >= this.gridX && var3 < this.gridX + this.gridW && var4 >= this.gridY && var4 < this.gridY + this.gridH;
+         if (cosmetics) {
+            CosmeticPreview.pump();
+         }
          var1.enableScissor(this.gridX - 2, this.gridY - 2, this.gridX + this.gridW + 2, this.gridY + this.gridH);
 
          for (int var9 = 0; var9 < var2.size(); var9++) {
@@ -661,7 +689,10 @@ public final class HeriumPanelScreen extends Screen {
       int ty = var11 + 7;
       Smooth.rect(var1, tx, ty, thumb, thumb, 6, this.c(167772160));
       Smooth.outline(var1, tx, ty, thumb, thumb, 6, this.c(318767103));
-      CosmeticPreview.Preview preview = CosmeticPreview.forModule(var2, 72);
+      if (var9 > 0.01F) {
+         Smooth.outline(var1, tx, ty, thumb, thumb, 6, this.c(MenuKit.withAlpha(var13, Math.round(170.0F * var9))));
+      }
+      CosmeticPreview.Preview preview = CosmeticPreview.forModule(var2, 96);
       if (preview != null) {
          int dw = preview.width();
          int dh = preview.height();

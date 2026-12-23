@@ -23,7 +23,7 @@ import net.minecraft.resources.Identifier;
 
 /** Renders previews of cosmetics off the render thread. Shows the cosmetic alone, without a player skin. */
 final class CosmeticPreview {
-   private static final int THUMB = 72;
+   private static final int THUMB = 96;
    private static final int LARGE = 256;
    private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
    private static final Set<String> QUEUED = ConcurrentHashMap.newKeySet();
@@ -37,7 +37,7 @@ final class CosmeticPreview {
    private static final Map<String, Preview> CACHE = new LinkedHashMap<>(16, 0.75F, true) {
       @Override
       protected boolean removeEldestEntry(Map.Entry<String, Preview> eldest) {
-         if (this.size() > 48) {
+         if (this.size() > 256) {
             try {
                Minecraft.getInstance().getTextureManager().release(eldest.getValue().id());
             } catch (Throwable ignored) {
@@ -120,8 +120,12 @@ final class CosmeticPreview {
    }
 
    /** Preview at thumbnail or large size: the cosmetic alone, no player skin. */
+   /** Registers a small number of finished previews per frame so texture uploads do not stall the menu. */
+   static void pump() {
+      drainReady(2);
+   }
+
    static Preview forModule(HModule module, int size) {
-      drainReady();
       if (module == null) {
          return null;
       }
@@ -142,7 +146,6 @@ final class CosmeticPreview {
          return cached;
       }
 
-      drainReady();
       cached = CACHE.get(key);
       if (cached == null && !FAILED.contains(key)) {
          if (entry != null) {
@@ -169,7 +172,7 @@ final class CosmeticPreview {
    }
 
    private static void queue(CosmeticCatalog.Entry entry, int size, String key) {
-      if (CACHE.containsKey(key) || READY.containsKey(key) || FAILED.contains(key) || QUEUED.size() >= 24 || !QUEUED.add(key)) {
+      if (CACHE.containsKey(key) || READY.containsKey(key) || FAILED.contains(key) || QUEUED.size() >= 8 || !QUEUED.add(key)) {
          return;
       }
 
@@ -206,7 +209,7 @@ final class CosmeticPreview {
    }
 
    private static void queueLegacy(HModule module, int size, String key) {
-      if (CACHE.containsKey(key) || READY.containsKey(key) || FAILED.contains(key) || QUEUED.size() >= 24 || !QUEUED.add(key)) {
+      if (CACHE.containsKey(key) || READY.containsKey(key) || FAILED.contains(key) || QUEUED.size() >= 8 || !QUEUED.add(key)) {
          return;
       }
 
@@ -228,12 +231,23 @@ final class CosmeticPreview {
       });
    }
 
-   private static void drainReady() {
+   private static void drainReady(int limit) {
+      if (READY.isEmpty()) {
+         return;
+      }
+
+      int done = 0;
       for (String key : READY.keySet()) {
+         if (done >= limit) {
+            break;
+         }
+
          NativeImage image = READY.remove(key);
          if (image == null) {
             continue;
          }
+
+         done++;
 
          if (CACHE.containsKey(key)) {
             image.close();
