@@ -1,0 +1,17 @@
+{
+  "ui.select": {
+    "sounds": [
+      "octoclient:ui/select"
+    ]
+  },
+  "ui.open": {
+    "sounds": [
+      "octoclient:ui/open"
+    ]
+  },
+  "ui.close": {
+    "sounds": [
+      "octoclient:ui/close"
+    ]
+  }
+}

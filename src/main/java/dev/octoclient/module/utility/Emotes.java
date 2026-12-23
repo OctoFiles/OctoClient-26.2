@@ -1,91 +1,92 @@
 package dev.octoclient.module.utility;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.KeybindSetting;
 import dev.octoclient.module.setting.ModeSetting;
 import dev.octoclient.module.setting.NumberSetting;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
-import com.mojang.blaze3d.platform.InputConstants;
 
-import java.util.List;
-
-/** Client-side player poses; other players see them only if separately supported by the server. */
 public class Emotes extends Module implements Module.Tickable {
-    private static Emotes instance;
+   private static Emotes instance;
+   private final ModeSetting emote = new ModeSetting("Emote", "Choose the local player animation", "Dance", List.of("Dance", "Wave", "Cheer"));
+   private final NumberSetting duration = new NumberSetting("Duration", "Emote length in seconds", 5.0, 1.0, 30.0, 1.0);
+   private final KeybindSetting playKey = new KeybindSetting("Play Emote Key", "Start the selected emote", 72);
+   private boolean wasDown;
+   private long startedAt;
 
-    private final ModeSetting emote =
-            new ModeSetting("Emote", "Choose the local player animation", "Dance", List.of("Dance", "Wave", "Cheer"));
-    private final NumberSetting duration =
-            new NumberSetting("Duration", "Emote length in seconds", 5, 1, 30, 1);
-    private final KeybindSetting playKey = new KeybindSetting("Play Emote Key", "Start the selected emote", InputConstants.KEY_H);
-    private boolean wasDown;
-    private long startedAt;
+   public Emotes() {
+      super("Emotes", "Play an animated local player pose", 'E');
+      this.addSetting(this.emote);
+      this.addSetting(this.duration);
+      this.addSetting(this.playKey);
+      instance = this;
+   }
 
-    public Emotes() {
-        super("Emotes", "Play an animated local player pose", 'E');
-        addSetting(emote);
-        addSetting(duration);
-        addSetting(playKey);
-        instance = this;
-    }
+   @Override
+   public void onTick(Minecraft client) {
+      if (client.gui.screen() == null && client.player != null && this.playKey.getKeyCode() != 0) {
+         boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), this.playKey.getKeyCode());
+         if (down && !this.wasDown) {
+            this.startedAt = System.currentTimeMillis();
+         }
 
-    @Override
-    public void onTick(Minecraft client) {
-        if (client.gui.screen() != null || client.player == null || playKey.getKeyCode() == 0) {
-            wasDown = false;
-            return;
-        }
-        boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), playKey.getKeyCode());
-        if (down && !wasDown) {
-            startedAt = System.currentTimeMillis();
-        }
-        wasDown = down;
-    }
+         this.wasDown = down;
+      } else {
+         this.wasDown = false;
+      }
+   }
 
-    public static boolean playSelected() {
-        if (instance == null || !instance.isEnabled()) {
-            return false;
-        }
-        instance.startedAt = System.currentTimeMillis();
-        return true;
-    }
+   public static boolean playSelected() {
+      if (instance != null && instance.isEnabled()) {
+         instance.startedAt = System.currentTimeMillis();
+         return true;
+      } else {
+         return false;
+      }
+   }
 
-    public static boolean applyPose(PlayerModel model, AvatarRenderState state, int localPlayerId) {
-        if (instance == null || !instance.isEnabled() || instance.startedAt == 0
-                || state.id != localPlayerId
-                || System.currentTimeMillis() - instance.startedAt > instance.duration.getInt() * 1000L) {
-            return false;
-        }
-        float time = (System.currentTimeMillis() - instance.startedAt) / 1000f;
-        float wave = (float) Math.sin(time * 7.5f);
-        switch (instance.emote.getValue()) {
-            case "Wave" -> {
-                model.rightArm.xRot = -2.35f + wave * 0.12f;
-                model.rightArm.zRot = -0.3f;
-                model.leftArm.xRot = -0.15f;
-                model.rightLeg.xRot = 0.08f;
-                model.leftLeg.xRot = -0.08f;
-            }
-            case "Cheer" -> {
-                model.rightArm.xRot = -3.0f + wave * 0.12f;
-                model.leftArm.xRot = -3.0f - wave * 0.12f;
-                model.rightArm.zRot = -0.2f;
-                model.leftArm.zRot = 0.2f;
-                model.rightLeg.xRot = wave * 0.12f;
-                model.leftLeg.xRot = -wave * 0.12f;
-            }
-            default -> {
-                model.rightArm.xRot = -0.75f + wave * 0.65f;
-                model.leftArm.xRot = -0.75f - wave * 0.65f;
-                model.rightArm.zRot = -0.25f;
-                model.leftArm.zRot = 0.25f;
-                model.rightLeg.xRot = wave * 0.35f;
-                model.leftLeg.xRot = -wave * 0.35f;
-                model.body.yRot = wave * 0.12f;
-            }
-        }
-        return true;
-    }
+   public static boolean applyPose(PlayerModel model, AvatarRenderState state, int localPlayerId) {
+      if (instance != null
+         && instance.isEnabled()
+         && instance.startedAt != 0L
+         && state.id == localPlayerId
+         && System.currentTimeMillis() - instance.startedAt <= (long)instance.duration.getInt() * 1000L) {
+         float time = (float)(System.currentTimeMillis() - instance.startedAt) / 1000.0F;
+         float wave = (float)Math.sin((double)(time * 7.5F));
+         String var5 = instance.emote.getValue();
+         switch (var5) {
+            case "Wave":
+               model.rightArm.xRot = -2.35F + wave * 0.12F;
+               model.rightArm.zRot = -0.3F;
+               model.leftArm.xRot = -0.15F;
+               model.rightLeg.xRot = 0.08F;
+               model.leftLeg.xRot = -0.08F;
+               break;
+            case "Cheer":
+               model.rightArm.xRot = -3.0F + wave * 0.12F;
+               model.leftArm.xRot = -3.0F - wave * 0.12F;
+               model.rightArm.zRot = -0.2F;
+               model.leftArm.zRot = 0.2F;
+               model.rightLeg.xRot = wave * 0.12F;
+               model.leftLeg.xRot = -wave * 0.12F;
+               break;
+            default:
+               model.rightArm.xRot = -0.75F + wave * 0.65F;
+               model.leftArm.xRot = -0.75F - wave * 0.65F;
+               model.rightArm.zRot = -0.25F;
+               model.leftArm.zRot = 0.25F;
+               model.rightLeg.xRot = wave * 0.35F;
+               model.leftLeg.xRot = -wave * 0.35F;
+               model.body.yRot = wave * 0.12F;
+         }
+
+         return true;
+      } else {
+         return false;
+      }
+   }
 }

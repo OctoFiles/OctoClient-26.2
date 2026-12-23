@@ -1,476 +1,819 @@
 package dev.octoclient.module.settings;
 
+import androidx.compose.runtime.MutableIntState;
+import androidx.compose.runtime.SnapshotIntStateKt;
+import dev.octoclient.config.ConfigManager;
+import dev.octoclient.integration.oneconfig.PolyTheme;
 import dev.octoclient.module.Module;
+import dev.octoclient.module.ModuleCategory;
 import dev.octoclient.module.ModuleManager;
+import dev.octoclient.module.setting.ActionSetting;
 import dev.octoclient.module.setting.BooleanSetting;
 import dev.octoclient.module.setting.ColorSetting;
-import dev.octoclient.module.setting.NumberSetting;
 import dev.octoclient.module.setting.ModeSetting;
-
+import dev.octoclient.module.setting.NumberSetting;
+import dev.octoclient.module.setting.Setting;
+import dev.octoclient.module.setting.TextSetting;
+import dev.octoclient.ui.CustomMenuImage;
 import java.util.List;
+import java.util.stream.Stream;
+import net.minecraft.client.Minecraft;
 
-/** Client-wide dashboard settings. */
 public class ClientSettings extends Module {
-    /** Style value for the dark frosted glass card look (Module/Card Style). */
-    public static final String STYLE_FROSTED = "Dark Frosted Glass";
-    /**
-     * Card styles that borrow one of OneConfig's own Compose themes, so a card
-     * can match the RightShift menu surface (Polyfrosted, PolyGlass, ...) or the
-     * theme the composer currently has active.
-     */
-    public static final java.util.List<String> THEME_STYLES =
-            dev.octoclient.integration.oneconfig.PolyTheme.STYLES;
-    /** Every card style the module settings offer, in menu order. */
-    public static final java.util.List<String> CARD_STYLES = java.util.stream.Stream
-            .concat(java.util.stream.Stream.of("Glass", "Clear", STYLE_FROSTED, "Solid"), THEME_STYLES.stream())
-            .toList();
-    /** Corner shape values shared by the module and client shape settings. */
-    public static final String SHAPE_ROUNDED = "Rounded";
-    public static final String SHAPE_SQUARE = "Square";
-    /** Default tint of the dashboard glass sheet (RGB). */
-    private static final int DEFAULT_DASHBOARD_COLOR = 0x9AA1BC;
-    /** UI typeface choices: the client's smooth TTF plus every Minecraft face. */
-    public static final String FONT_SEGOE = "Segoe UI";
-    public static final String FONT_VANILLA = "Vanilla";
-    public static final String FONT_BOLD = "Bold";
-    public static final String FONT_ITALIC = "Italic";
-    public static final String FONT_BOLD_ITALIC = "Bold Italic";
-    public static final String FONT_GALACTIC = "Galactic";
-    public static final String FONT_ILLAGERALT = "Illageralt";
+   public static final String STYLE_FROSTED = "Dark Frosted Glass";
+   public static final List<String> THEME_STYLES = PolyTheme.STYLES;
+   public static final List<String> CARD_STYLES = Stream.concat(Stream.of("Glass", "Clear", "Dark Frosted Glass", "Solid"), THEME_STYLES.stream()).toList();
+   public static final String SHAPE_ROUNDED = "Rounded";
+   public static final String SHAPE_SQUARE = "Square";
+   private static final int DEFAULT_DASHBOARD_COLOR = 10133948;
+   private static final MutableIntState SETTINGS_REVISION = SnapshotIntStateKt.mutableIntStateOf(0);
+   public static final String FONT_SEGOE = "Segoe UI";
+   public static final String FONT_VANILLA = "Vanilla";
+   public static final String FONT_BOLD = "Bold";
+   public static final String FONT_ITALIC = "Italic";
+   public static final String FONT_BOLD_ITALIC = "Bold Italic";
+   public static final String FONT_GALACTIC = "Galactic";
+   public static final String FONT_ILLAGERALT = "Illageralt";
+   private static ClientSettings instance;
+   private final ColorSetting accent = new ColorSetting("Accent Color", "UI accent color", -1906448);
+   private final ColorSetting moduleColor = new ColorSetting("Module Color", "Accent color for every HUD module", -4907020);
+   private final BooleanSetting hudTextColorEnabled = new BooleanSetting("Custom HUD Text Color", "Use one custom text color for every HUD module", true);
+   private final ColorSetting hudTextColor = new ColorSetting("HUD Text Color", "Text color for every HUD module", -1);
+   private final BooleanSetting hudIcons = new BooleanSetting("HUD Icons", "Show the icon on HUD modules", false);
+   private final BooleanSetting hudModuleBackground = new BooleanSetting("HUD Background", "Show a background behind HUD modules", true);
+   private final ModeSetting uiFont = new ModeSetting(
+      "Font", "Typeface for dashboard and HUD text", "Segoe UI", List.of("Segoe UI", "Vanilla", "Bold", "Italic", "Bold Italic", "Galactic", "Illageralt")
+   );
+   private final ModeSetting moduleFont = new ModeSetting(
+      "Module Font", "Typeface for every module in the RightShift menu (Default = Inter)", "Default", List.of("Default", "Segoe UI", "Vanilla", "Bold", "Italic", "Bold Italic", "Galactic", "Illageralt")
+   );
+   private final ModeSetting hudFont = new ModeSetting(
+      "HUD Font", "Typeface for every in-game HUD module (Default = Inter)", "Default", List.of("Default", "Segoe UI", "Vanilla", "Bold", "Italic", "Bold Italic", "Galactic", "Illageralt")
+   );
+   private final NumberSetting textThickness = new NumberSetting(
+      "Text Thickness", "Stroke thickness of every text: 0 is normal, higher is thicker, lower is thinner", 0.0, -2.0, 4.0, 0.05
+   );
+   private final NumberSetting animationSpeed = new NumberSetting("Animation Speed", "How fast UI animations settle", 1.0, 0.3, 2.5, 0.1);
+   private final NumberSetting allRadius = new NumberSetting("Module Radius", "Corner rounding applied to every module at once", 12.0, 0.0, 24.0, 1.0);
+   private final NumberSetting buttonRadius = new NumberSetting("Button Roundness", "Corner radius for Minecraft menu buttons", 0.0, 0.0, 24.0, 1.0);
+   private final NumberSetting dashboardScale = new NumberSetting("Client Size", "Scale the in-game OctoClient dashboard", 0.85, 0.6, 1.0, 0.05);
+   private final BooleanSetting tooltips = new BooleanSetting("Tooltips", "Show hover tooltips", true);
+   private final NumberSetting blurStrength = new NumberSetting("Blur Strength", "How strongly the dashboard frosts the scene behind it", 0.5, 0.0, 1.0, 0.05);
+   private final BooleanSetting dashboardBackground = new BooleanSetting("Dashboard Background", "Show the sheet behind the dashboard", true);
+   private final BooleanSetting liquidGlass = new BooleanSetting(
+      "Liquid Glass", "Render dashboard rows and panels as liquid glass instead of flat panels", true
+   );
+   private final BooleanSetting hudRefraction = new BooleanSetting(
+      "HUD Refraction", "Refractive HUD panels in the world (costs a full-frame copy per frame)", false
+   );
+   public static final String HUD_BG_CLEAR = "Clear";
+   public static final String HUD_BG_FROSTED = "Frosted Glass";
+   public static final String HUD_BG_NORISK = "No Risk";
+   private final ModeSetting hudBackground = new ModeSetting(
+      "HUD Background",
+      "Background of every in-game HUD element: clear glass, frosted glass or the flat No Risk panels",
+      "Clear",
+      List.of("Clear", "Frosted Glass", "No Risk")
+   );
+   private final ModeSetting dashboardStyle = new ModeSetting(
+      "Dashboard Style", "Dashboard background: glass, clear, dark frosted glass or solid", "Glass", CARD_STYLES
+   );
+   private final ColorSetting dashboardColor = new ColorSetting("Background Color", "Tint of the dashboard glass sheet", -6643268);
+   private final BooleanSetting clearMultiplayerBackground = new BooleanSetting(
+      "Clear Multiplayer Background", "Keep the multiplayer menu panorama clear instead of blurred", false
+   );
+   private final ModeSetting moduleStyle = new ModeSetting(
+      "Module Style",
+      "Default card look: glass, clear outline, dark frosted glass, solid panel or a OneConfig theme (Polyfrosted, PolyGlass, ...)",
+      "Glass",
+      CARD_STYLES
+   );
+   private final ModeSetting allModulesStyle = new ModeSetting(
+      "All Module Styles", "Card style applied to every module at once", "Default", Stream.concat(Stream.of("Default"), CARD_STYLES.stream()).toList()
+   );
+   private final BooleanSetting matchMenuStyle = new BooleanSetting(
+      "Match Menu Style", "Modules and HUD panels take the RightShift menu's own background style", false
+   );
+   private final ModeSetting moduleShape = new ModeSetting(
+      "Module Corners", "Square or rounded module cards and HUD panels", "Rounded", List.of("Rounded", "Square")
+   );
+   private final ModeSetting clientShape = new ModeSetting("Client Corners", "Square or rounded dashboard window", "Rounded", List.of("Rounded", "Square"));
+   private final NumberSetting cardWidth = new NumberSetting("Card Width", "Width of every dashboard card", 1.0, 0.6, 1.0, 0.05);
+   private final ModeSetting settingsPresentation = new ModeSetting(
+      "Module Settings", "Open module settings in the inspector panel or inline accordion", "Popup", List.of("Popup", "Accordion")
+   );
+   private final NumberSetting menuWidth = new NumberSetting("Menu Width", "Width of the RightShift menu as a share of the screen", 0.84, 0.4, 1.0, 0.02);
+   private final NumberSetting menuHeight = new NumberSetting("Menu Height", "Height of the RightShift menu as a share of the screen", 0.94, 0.4, 1.0, 0.02);
+   private final NumberSetting menuSize = new NumberSetting(
+      "Menu Size", "Size of the RightShift menu in every menu style (OctoClient, Purxiy, Purxiy Screen and Herium)", 1.0, 0.5, 1.5, 0.05
+   );
+   public static final String RSHIFT_OCTOCLIENT = "OctoClient";
+   public static final String RSHIFT_PURXIY = "Purxiy";
+   public static final String RSHIFT_PURXIY_SCREEN = "Purxiy Screen";
+   public static final String RSHIFT_HERIUM = "Herium";
+   public static final List<String> RSHIFT_MENU_STYLES = List.of(RSHIFT_OCTOCLIENT, RSHIFT_PURXIY, RSHIFT_PURXIY_SCREEN, RSHIFT_HERIUM);
+   private final ModeSetting rshiftMenu = new ModeSetting(
+      "RShift Menu", "Choose which RightShift menu opens", RSHIFT_PURXIY, RSHIFT_MENU_STYLES
+   );
+   private final ModeSetting menuSidebarPosition = new ModeSetting(
+      "Sidebar Position", "Position of the RightShift menu navigation bar", "Left", List.of("Left", "Right", "Top", "Bottom")
+   );
+   private final NumberSetting menuSidebarGap = new NumberSetting(
+      "Sidebar Spacing", "Space between the navigation bar and the selected page", 14.0, 0.0, 48.0, 1.0
+   );
+   private final BooleanSetting rememberMenuState = new BooleanSetting(
+      "Remember Menu", "Reopen the dashboard where you left it: same tab, scroll position and search", true
+   );
+   private final BooleanSetting modulePreview = new BooleanSetting(
+      "Module Preview",
+      "Hold the mouse on a visual module in the RightShift menu to preview it in your world and hide the menu. Off turns the preview off.",
+      true
+   );
+   private final ModeSetting menuBackground = new ModeSetting(
+      "Menu Background",
+      "RightShift menu backdrop: keep the game clear, frost it, fill one color or use liquid glass",
+      "Clear",
+      List.of("Clear", "Frosted Glass", "One Color", "Liquid Glass")
+   );
+   private final ColorSetting menuBackgroundColor = new ColorSetting(
+      "Background Color", "Fill color of the One Color menu backdrop", -15132390
+   );
+   private final ColorSetting buttonColor = new ColorSetting(
+      "Menu Button Color", "Fill color of the main menu buttons", -15132390
+   );
+   private final ColorSetting menuButtonAccent = new ColorSetting(
+      "RShift Button Color", "Fill color of the toggle switches and active chips in the RightShift menu", -1643019
+   );
+   private final ColorSetting mainMenuBackgroundColor = new ColorSetting(
+      "Menu Background Color", "Solid color behind the main menu when no picture is set", -15987187
+   );
+   private final ColorSetting menuTextColor = new ColorSetting(
+      "Menu Text Color", "Color of the main menu labels and the wordmark", -1051656
+   );
+   private final TextSetting menuTitle = new TextSetting(
+      "Menu Title", "Word under the logo on the main menu", "OCTOCLIENT", 24
+   );
+   private final ModeSetting soundMode = new ModeSetting(
+      "Client Sounds",
+      "Sound only in the RightShift menu: off, the 67Client clicks or Minecraft clicks",
+      "67Client",
+      List.of("None", "67Client", "Minecraft")
+   );
+   private final TextSetting mainMenuImage = new TextSetting(
+      "Main Menu Picture", "Full path of a PNG or JPG behind the title screen. Empty turns it off.", "", 260
+   );
+   private final TextSetting rshiftMenuImage = new TextSetting(
+      "RShift Menu Picture", "Full path of a PNG drawn inside the RightShift menu. Empty turns it off.", "", 260
+   );
+   private final TextSetting singleplayerMenuImage = new TextSetting(
+      "Singleplayer Menu Picture", "Full path of a PNG or JPG behind the singleplayer screens. Empty uses the main menu picture.", "", 260
+   );
+   private final TextSetting multiplayerMenuImage = new TextSetting(
+      "Multiplayer Menu Picture", "Full path of a PNG or JPG behind the multiplayer screens. Empty uses the main menu picture.", "", 260
+   );
+   private final TextSetting optionsMenuImage = new TextSetting(
+      "Options Menu Picture", "Full path of a PNG or JPG behind the options screens. Empty uses the main menu picture.", "", 260
+   );
+   private final ActionSetting importMainMenuImage = new ActionSetting(
+      "Import Main Menu Picture", "Pick a PNG or JPG that is drawn behind the title screen", "Choose picture...", () -> CustomMenuImage.pickAndImport("main-menu")
+   );
+   private final ActionSetting importSingleplayerMenuImage = new ActionSetting(
+      "Import Singleplayer Picture", "Pick a PNG or JPG for the singleplayer screens", "Choose picture...", () -> CustomMenuImage.pickAndImport("singleplayer-menu")
+   );
+   private final ActionSetting importMultiplayerMenuImage = new ActionSetting(
+      "Import Multiplayer Picture", "Pick a PNG or JPG for the multiplayer screens", "Choose picture...", () -> CustomMenuImage.pickAndImport("multiplayer-menu")
+   );
+   private final ActionSetting importOptionsMenuImage = new ActionSetting(
+      "Import Options Picture", "Pick a PNG or JPG for the options screens", "Choose picture...", () -> CustomMenuImage.pickAndImport("options-menu")
+   );
+   private final ActionSetting importRshiftMenuImage = new ActionSetting(
+      "Import RShift Menu Picture", "Pick a PNG shown only inside the RightShift menu", "Choose PNG...", () -> CustomMenuImage.pickAndImport("rshift-menu")
+   );
+   private final ActionSetting clearMenuImages = new ActionSetting(
+      "Remove Pictures", "Clear all custom menu pictures", "Remove", () -> {
+         instance.mainMenuImage.setValue("");
+         instance.rshiftMenuImage.setValue("");
+         instance.singleplayerMenuImage.setValue("");
+         instance.multiplayerMenuImage.setValue("");
+         instance.optionsMenuImage.setValue("");
+         CustomMenuImage.forget("main-menu");
+         CustomMenuImage.forget("rshift-menu");
+         CustomMenuImage.forget("singleplayer-menu");
+         CustomMenuImage.forget("multiplayer-menu");
+         CustomMenuImage.forget("options-menu");
+         ConfigManager.save();
+      }
+   );
+   private final ModeSetting glassRefresh = new ModeSetting(
+      "Glass Refresh",
+      "How often the backdrop behind glass panels is re-copied; a slower refresh costs less",
+      "Every 2nd Frame",
+      List.of("Every Frame", "Every 2nd Frame", "Every 3rd Frame")
+   );
+   private final ModeSetting blurQuality = new ModeSetting(
+      "Blur Quality", "Backdrop frost quality: High samples the full disc, Low is the cheapest", "High", List.of("High", "Medium", "Low")
+   );
+   private final NumberSetting blurRadius = new NumberSetting("Blur Radius", "Radius of the dashboard frost; a wider frost costs more", 1.0, 0.2, 2.5, 0.1);
+   private final ModeSetting fpsAveraging = new ModeSetting(
+      "FPS Averaging",
+      "How quickly the HUD frame counter follows the real frame rate",
+      "Normal (500 ms)",
+      List.of("Fast (250 ms)", "Normal (500 ms)", "Smooth (1000 ms)")
+   );
+   private final ColorSetting oneConfigButtonColor = new ColorSetting("OneConfig Buttons", "Color for OneConfig buttons and toggles (white by default)", -1);
+   private double pushedRadius = -1.0;
+   private String pushedModuleStyle;
+   private Boolean pushedModuleBackground;
+   private Integer pushedModuleColor;
+   private long colorSaveAt;
+   private boolean colorSavePending;
 
-    private static ClientSettings instance;
+   public ClientSettings() {
+      super("Client Settings", "Dashboard appearance and behavior", 'D');
+      this.addSetting(this.rshiftMenu);
+      this.addSetting(this.accent);
+      this.addSetting(this.moduleColor);
+      this.addSetting(this.hudTextColorEnabled);
+      this.addSetting(this.hudTextColor);
+      this.addSetting(this.hudIcons);
+      this.addSetting(this.hudModuleBackground);
+      this.addSetting(this.uiFont);
+      this.addSetting(this.moduleFont);
+      this.addSetting(this.hudFont);
+      this.addSetting(this.textThickness);
+      this.addSetting(this.animationSpeed);
+      this.addSetting(this.allRadius);
+      this.addSetting(this.buttonRadius);
+      this.addSetting(this.dashboardScale);
+      this.addSetting(this.tooltips);
+      this.addSetting(this.blurStrength);
+      this.addSetting(this.dashboardBackground);
+      this.addSetting(this.liquidGlass);
+      this.addSetting(this.hudRefraction);
+      this.addSetting(this.hudBackground);
+      this.addSetting(this.dashboardStyle);
+      this.addSetting(this.dashboardColor);
+      this.addSetting(this.clearMultiplayerBackground);
+      this.addSetting(this.moduleStyle);
+      this.addSetting(this.allModulesStyle);
+      this.addSetting(this.matchMenuStyle);
+      this.addSetting(this.moduleShape);
+      this.addSetting(this.clientShape);
+      this.addSetting(this.cardWidth);
+      this.addSetting(this.settingsPresentation);
+      this.addSetting(this.menuWidth);
+      this.addSetting(this.menuHeight);
+      this.addSetting(this.menuSize);
+      this.addSetting(this.menuSidebarPosition);
+      this.addSetting(this.menuSidebarGap);
+      this.addSetting(this.rememberMenuState);
+      this.addSetting(this.modulePreview);
+      this.addSetting(this.menuBackground);
+      this.addSetting(this.menuBackgroundColor);
+      this.addSetting(this.buttonColor);
+      this.addSetting(this.menuButtonAccent);
+      this.addSetting(this.mainMenuBackgroundColor);
+      this.addSetting(this.menuTextColor);
+      this.addSetting(this.menuTitle);
+      this.addSetting(this.soundMode);
+      this.addSetting(this.mainMenuImage);
+      this.addSetting(this.singleplayerMenuImage);
+      this.addSetting(this.multiplayerMenuImage);
+      this.addSetting(this.optionsMenuImage);
+      this.addSetting(this.rshiftMenuImage);
+      this.addSetting(this.importMainMenuImage);
+      this.addSetting(this.importSingleplayerMenuImage);
+      this.addSetting(this.importMultiplayerMenuImage);
+      this.addSetting(this.importOptionsMenuImage);
+      this.addSetting(this.importRshiftMenuImage);
+      this.addSetting(this.clearMenuImages);
+      this.addSetting(this.glassRefresh);
+      this.addSetting(this.blurQuality);
+      this.addSetting(this.blurRadius);
+      this.addSetting(this.fpsAveraging);
+      this.addSetting(this.oneConfigButtonColor);
+      instance = this;
+      for (Setting<?> setting : this.getSettings()) {
+         setting.setChangeListener(ClientSettings::notifyUiSettingsChanged);
+      }
+   }
 
-    private final ColorSetting accent = new ColorSetting("Accent Color", "UI accent color", 0xFFE2E8F0);
-    /** Typeface for every dashboard and HUD label; see {@link dev.octoclient.util.UiFonts}. */
-    private final ModeSetting uiFont = new ModeSetting("Font",
-            "Typeface for dashboard and HUD text", FONT_SEGOE,
-            List.of(FONT_SEGOE, FONT_VANILLA, FONT_BOLD, FONT_ITALIC, FONT_BOLD_ITALIC,
-                    FONT_GALACTIC, FONT_ILLAGERALT));
-    private final NumberSetting animationSpeed = new NumberSetting("Animation Speed",
-            "How fast UI animations settle", 1.0, 0.3, 2.5, 0.1);
-    /**
-     * Writes into every module's own Radius setting. Per-module sliders keep
-     * working afterwards; this one is the "round everything at once" control.
-     */
-    private final NumberSetting allRadius = new NumberSetting("Module Radius",
-            "Corner rounding applied to every module at once", 12, 0, 24, 1);
-    private final NumberSetting buttonRadius = new NumberSetting("Button Roundness",
-            "Corner radius for Minecraft menu buttons", 0, 0, 24, 1);
-    private final NumberSetting dashboardScale = new NumberSetting("Client Size",
-            "Scale the in-game OctoClient dashboard", 1.0, 0.6, 1.0, 0.05);
-    private final BooleanSetting tooltips = new BooleanSetting("Tooltips", "Show hover tooltips", true);
-    /** Strength of the frost behind the dashboard, 0..1 (slider in the inspector). */
-    private final NumberSetting blurStrength = new NumberSetting("Blur Strength",
-            "How strongly the dashboard frosts the scene behind it", 0.5, 0.0, 1.0, 0.05);
-    private final BooleanSetting noBackground =
-            new BooleanSetting("No Background", "Hide backgrounds on all HUD elements", false);
-    private final BooleanSetting dashboardBackground = new BooleanSetting("Dashboard Background",
-            "Show the sheet behind the dashboard", true);
-    /** Flat dark surfaces (off) or the refractive liquid glass look (on). */
-    private final BooleanSetting liquidGlass = new BooleanSetting("Liquid Glass",
-            "Render dashboard rows and panels as liquid glass instead of flat panels", true);
-    /**
-     * Refraction on the in-world HUD. Off by default: the HUD redraws every
-     * frame, and the refractive path needs a full-frame copy per refresh, which
-     * is a pipeline stall on Vulkan. Screens keep their glass either way.
-     */
-    private final BooleanSetting hudRefraction = new BooleanSetting("HUD Refraction",
-            "Refractive HUD panels in the world (costs a full-frame copy per frame)", false);
-    /**
-     * Panel look of the in-world HUD. Fast draws one quad per element, Glass the
-     * full layered sheet. The HUD redraws every frame, so this is the largest
-     * single lever on HUD cost; screens keep their glass either way.
-     */
-    private final ModeSetting hudStyle = new ModeSetting("HUD Style",
-            "In-world HUD panels: Fast (one quad) or Glass (layered sheet)",
-            "Fast", List.of("Fast", "Glass"));
-    /** Background sheet style; Frosted reuses the dark-glassmorphism look. */
-    private final ModeSetting dashboardStyle = new ModeSetting("Dashboard Style",
-            "Dashboard background: glass, clear, dark frosted glass or solid",
-            "Glass", CARD_STYLES);
-    private final ColorSetting dashboardColor = new ColorSetting("Background Color",
-            "Tint of the dashboard glass sheet", 0xFF000000 | DEFAULT_DASHBOARD_COLOR);
-    private final BooleanSetting clearMultiplayerBackground = new BooleanSetting("Clear Multiplayer Background",
-            "Keep the multiplayer menu panorama clear instead of blurred", false);
-    private final ModeSetting moduleStyle = new ModeSetting("Module Style",
-            "Default card look: glass, clear outline, dark frosted glass, solid panel "
-                    + "or a OneConfig theme (Polyfrosted, PolyGlass, ...)",
-            "Glass", CARD_STYLES);
-    /**
-     * Writes one style into every module card and HUD panel at once. The
-     * per-module Card Style settings keep working afterwards, exactly like the
-     * global radius slider.
-     */
-    private final ModeSetting allModulesStyle = new ModeSetting("All Module Styles",
-            "Card style applied to every module at once", "Default",
-            java.util.stream.Stream.concat(java.util.stream.Stream.of("Default"), CARD_STYLES.stream())
-                    .toList());
-    /** Makes the modules follow the RightShift menu's own sheet style. */
-    private final BooleanSetting matchMenuStyle = new BooleanSetting("Match Menu Style",
-            "Modules and HUD panels take the RightShift menu's own background style", false);
-    /** Forces every module card and HUD panel square without touching saved radii. */
-    private final ModeSetting moduleShape = new ModeSetting("Module Corners",
-            "Square or rounded module cards and HUD panels", SHAPE_ROUNDED,
-            List.of(SHAPE_ROUNDED, SHAPE_SQUARE));
-    /** Corner shape of the dashboard window itself. */
-    private final ModeSetting clientShape = new ModeSetting("Client Corners",
-            "Square or rounded dashboard window", SHAPE_ROUNDED,
-            List.of(SHAPE_ROUNDED, SHAPE_SQUARE));
-    private final NumberSetting cardWidth = new NumberSetting("Card Width",
-            "Width of every dashboard card", 1.0, 0.6, 1.0, 0.05);
-    private final ModeSetting settingsPresentation = new ModeSetting("Module Settings",
-            "Open module settings in the inspector panel or inline accordion", "Popup", List.of("Popup", "Accordion"));
-    /** Reopen the dashboard on the tab, scroll position and search it was closed with. */
-    private final BooleanSetting rememberMenuState = new BooleanSetting("Remember Menu",
-            "Reopen the dashboard where you left it: same tab, scroll position and search", true);
-    /** Backdrop of the RightShift menu: the frosted game view or an animated scene. */
-    private final ModeSetting menuBackground = new ModeSetting("Menu Background",
-            "RightShift menu backdrop: frosted game, Aurora, Stars or both",
-            "Blur", List.of("Blur", "Aurora", "Stars", "Aurora + Stars"));
+   public static void notifyUiSettingsChanged() {
+      SETTINGS_REVISION.setIntValue(SETTINGS_REVISION.getIntValue() + 1);
+   }
 
-    /*
-     * Render budget. The glass path is the only per-frame cost the client owns,
-     * so its levers are exposed instead of being hardcoded: how often the frame
-     * copy is taken, how many taps the frost samples, how wide that frost is and
-     * how quickly the frame counter follows the real rate.
-     */
+   public static int observeUiSettings() {
+      return SETTINGS_REVISION.getIntValue();
+   }
 
-    /** How often the frame copy behind glass panels is taken. */
-    private final ModeSetting glassRefresh = new ModeSetting("Glass Refresh",
-            "How often the backdrop behind glass panels is re-copied; a slower refresh costs less",
-            "Every 2nd Frame", List.of("Every Frame", "Every 2nd Frame", "Every 3rd Frame"));
-    /** Tap count of the dashboard frost, as a fraction of the full disc. */
-    private final ModeSetting blurQuality = new ModeSetting("Blur Quality",
-            "Backdrop frost quality: High samples the full disc, Low is the cheapest",
-            "High", List.of("High", "Medium", "Low"));
-    /** Multiplier on the dashboard frost radius. */
-    private final NumberSetting blurRadius = new NumberSetting("Blur Radius",
-            "Radius of the dashboard frost; a wider frost costs more", 1.0, 0.2, 2.5, 0.1);
-    /** Averaging window of the HUD frame counter. */
-    private final ModeSetting fpsAveraging = new ModeSetting("FPS Averaging",
-            "How quickly the HUD frame counter follows the real frame rate",
-            "Normal (500 ms)", List.of("Fast (250 ms)", "Normal (500 ms)", "Smooth (1000 ms)"));
+   public ColorSetting accentSetting() {
+      return this.accent;
+   }
 
-    /*
-     * OneConfig button accent. The window background stays on OneConfig's normal
-     * theme; only the buttons/toggles use this configurable color (white by default).
-     */
-    private final ColorSetting oneConfigButtonColor = new ColorSetting("OneConfig Buttons",
-            "Color for OneConfig buttons and toggles (white by default)", 0xFFFFFFFF);
+   public static String uiFontName() {
+      return instance == null ? "Segoe UI" : instance.uiFont.getValue();
+   }
 
-    /** Last value pushed to the modules; {@code -1} until the first sync. */
-    private double pushedRadius = -1;
-    /** Last all-modules style pushed out; {@code null} until the first sync. */
-    private String pushedModuleStyle;
+   public static String moduleFontName() {
+      return instance == null ? "Default" : instance.moduleFont.getValue();
+   }
 
-    public ClientSettings() {
-        super("Client Settings", "Dashboard appearance and behavior", 'D');
-        addSetting(accent);
-        addSetting(uiFont);
-        addSetting(animationSpeed);
-        addSetting(allRadius);
-        addSetting(buttonRadius);
-        addSetting(dashboardScale);
-        addSetting(tooltips);
-        addSetting(blurStrength);
-        addSetting(noBackground);
-        addSetting(dashboardBackground);
-        addSetting(liquidGlass);
-        addSetting(hudRefraction);
-        addSetting(hudStyle);
-        addSetting(dashboardStyle);
-        addSetting(dashboardColor);
-        addSetting(clearMultiplayerBackground);
-        addSetting(moduleStyle);
-        addSetting(allModulesStyle);
-        addSetting(matchMenuStyle);
-        addSetting(moduleShape);
-        addSetting(clientShape);
-        addSetting(cardWidth);
-        addSetting(settingsPresentation);
-        addSetting(rememberMenuState);
-        addSetting(menuBackground);
-        addSetting(glassRefresh);
-        addSetting(blurQuality);
-        addSetting(blurRadius);
-        addSetting(fpsAveraging);
-        addSetting(oneConfigButtonColor);
-        instance = this;
-    }
+   public static String hudFontName() {
+      return instance == null ? "Default" : instance.hudFont.getValue();
+   }
 
-    public ColorSetting accentSetting() {
-        return accent;
-    }
+   public static float textThickness() {
+      return instance == null ? 0.0F : instance.textThickness.getFloat();
+   }
 
-    /** Selected UI typeface name, one of the {@code FONT_*} constants. */
-    public static String uiFontName() {
-        return instance == null ? FONT_SEGOE : instance.uiFont.getValue();
-    }
+   public static int accentRgb() {
+      return instance == null ? 14870768 : instance.accent.getRgb();
+   }
 
-    /** Accent color without alpha for fills. */
-    public static int accentRgb() {
-        if (instance == null) {
-            return 0xE2E8F0;
-        }
-        return instance.accent.getRgb();
-    }
+   public static float animationSpeed() {
+      return instance == null ? 1.0F : instance.animationSpeed.getFloat();
+   }
 
-    public static float animationSpeed() {
-        if (instance == null) {
-            return 1.0f;
-        }
-        return instance.animationSpeed.getFloat();
-    }
+   public static int buttonRadius() {
+      return instance == null ? 0 : instance.buttonRadius.getInt();
+   }
 
-    public static int buttonRadius() {
-        return instance == null ? 0 : instance.buttonRadius.getInt();
-    }
+   public static float dashboardScale() {
+      return instance == null ? 1.0F : instance.dashboardScale.getFloat();
+   }
 
-    public static float dashboardScale() {
-        return instance == null ? 1f : instance.dashboardScale.getFloat();
-    }
+   public static String rshiftMenuStyle() {
+      String value = instance == null ? RSHIFT_PURXIY : instance.rshiftMenu.getValue();
+      return value != null && RSHIFT_MENU_STYLES.contains(value) ? value : RSHIFT_PURXIY;
+   }
 
-    public static boolean clearMultiplayerBackground() {
-        return instance != null && instance.clearMultiplayerBackground.isEnabled();
-    }
+   public static boolean isPurxiyMenuStyle(String style) {
+      return RSHIFT_PURXIY.equals(style) || RSHIFT_PURXIY_SCREEN.equals(style);
+   }
 
-    /** Restore tab, scroll and search of the previous dashboard session. */
-    public static boolean rememberMenuState() {
-        return instance == null || instance.rememberMenuState.isEnabled();
-    }
+   public static boolean isPurxiyScreenStyle(String style) {
+      return RSHIFT_PURXIY_SCREEN.equals(style);
+   }
 
-    public static boolean tooltipsEnabled() {
-        return instance != null && instance.tooltips.isEnabled();
-    }
+   public static boolean isHeriumMenuStyle(String style) {
+      return RSHIFT_HERIUM.equals(style);
+   }
 
-    public static boolean noBackgroundEnabled() {
-        return instance != null && instance.noBackground.isEnabled();
-    }
+   public static void setRshiftMenuStyle(String style) {
+      if (instance != null && RSHIFT_MENU_STYLES.contains(style)) {
+         instance.rshiftMenu.select(style);
+         ConfigManager.save();
+      }
+   }
 
-    /** When off the dashboard drops the glass sheet and its chrome washes. */
-    public static boolean dashboardBackgroundEnabled() {
-        return instance == null || instance.dashboardBackground.isEnabled();
-    }
+   public static boolean clearMultiplayerBackground() {
+      return instance != null && instance.clearMultiplayerBackground.isEnabled();
+   }
 
-    /** Sheet look behind the dashboard: Glass, Clear, Dark Frosted Glass or Solid. */
-    /** True when the dashboard should draw its surfaces as liquid glass. */
-    public static boolean liquidGlassEnabled() {
-        return instance != null && instance.liquidGlass.isEnabled();
-    }
+   public static float menuWidthFraction() {
+      observeUiSettings();
+      float width = instance == null ? 0.78F : instance.menuWidth.getFloat();
+      return Math.max(0.4F, Math.min(1.0F, width * dashboardScale() * rshiftMenuSize()));
+   }
 
-    /** True when in-world HUD panels may use the refractive path (off by default). */
-    public static boolean hudRefractionEnabled() {
-        return instance != null && instance.hudRefraction.isEnabled();
-    }
+   public static float menuHeightFraction() {
+      observeUiSettings();
+      float height = instance == null ? 0.86F : instance.menuHeight.getFloat();
+      return Math.max(0.4F, Math.min(1.0F, height * dashboardScale() * rshiftMenuSize()));
+   }
 
-    /** True when HUD panels should be a single flat quad instead of a glass sheet. */
-    public static boolean hudStyleFast() {
-        return instance == null || "Fast".equals(instance.hudStyle.getValue());
-    }
+   public static float rshiftMenuSize() {
+      return instance == null ? 1.0F : instance.menuSize.getFloat();
+   }
 
-    /** The accent colour setting, presented as the inspector's Accent Theme row. */
-    public static ColorSetting accentThemeSetting() {
-        return instance == null ? null : instance.accent;
-    }
+   public static void setRshiftMenuSize(float value) {
+      if (instance != null) {
+         instance.menuSize.setRaw(value);
+         ConfigManager.save();
+      }
+   }
 
-    /** The blur strength setting, shown in the inspector's OPTIONS group. */
-    public static NumberSetting blurStrengthSetting() {
-        return instance == null ? null : instance.blurStrength;
-    }
+   public static String menuSidebarPosition() {
+      return instance == null ? "Left" : instance.menuSidebarPosition.getValue();
+   }
 
-    /** Frost strength behind the dashboard, 0..1. */
-    public static float blurStrength() {
-        return instance == null ? 0.5f : instance.blurStrength.getFloat();
-    }
+   public static float menuSidebarGap() {
+      return instance == null ? 14.0F : instance.menuSidebarGap.getFloat();
+   }
 
-    /** Dev helper: force the liquid glass look on or off (used by captures). */
-    public static void forceLiquidGlass(boolean on) {
-        if (instance != null && instance.liquidGlass.isEnabled() != on) {
-            instance.liquidGlass.toggle();
-        }
-    }
+   public static boolean rememberMenuState() {
+      return instance == null || instance.rememberMenuState.isEnabled();
+   }
 
-    public static String dashboardStyle() {
-        return instance == null ? "Glass" : instance.dashboardStyle.getValue();
-    }
+   public static boolean modulePreview() {
+      return instance == null || instance.modulePreview.isEnabled();
+   }
 
-    /** Tint of the dashboard glass sheet, RGB only. */
-    public static int dashboardColorRgb() {
-        if (instance == null) {
-            return DEFAULT_DASHBOARD_COLOR;
-        }
-        return instance.dashboardColor.getRgb() & 0xFFFFFF;
-    }
+   public static boolean tooltipsEnabled() {
+      return instance != null && instance.tooltips.isEnabled();
+   }
 
-    /** True when all module cards and HUD panels should have square corners. */
-    public static boolean modulesSquare() {
-        return instance != null && SHAPE_SQUARE.equals(instance.moduleShape.getValue());
-    }
+   public static boolean dashboardBackgroundEnabled() {
+      return instance == null || instance.dashboardBackground.isEnabled();
+   }
 
-    /** Corner radius of the dashboard window and its side/inspector panels. */
-    public static float clientRadius() {
-        return instance != null && SHAPE_SQUARE.equals(instance.clientShape.getValue()) ? 0f : 22f;
-    }
+   public static boolean liquidGlassEnabled() {
+      return instance != null && instance.liquidGlass.isEnabled();
+   }
 
-    /** Width factor applied to every dashboard card (1.0 = full column). */
-    public static float cardWidthScale() {
-        if (instance == null) {
-            return 1f;
-        }
-        return instance.cardWidth.getFloat();
-    }
+   public static boolean hudRefractionEnabled() {
+      return instance != null && instance.hudRefraction.isEnabled();
+   }
 
-    /** Global dashboard card style: Glass, Clear or Solid. */
-    public static String moduleStyle() {
-        if (instance == null) {
-            return "Glass";
-        }
-        return instance.moduleStyle.getValue();
-    }
+   public static boolean hudFrosted() {
+      return instance != null && "Frosted Glass".equals(instance.hudBackground.getValue());
+   }
 
-    /** True when every module should borrow the RightShift menu's sheet style. */
-    public static boolean matchMenuStyle() {
-        return instance != null && instance.matchMenuStyle.isEnabled();
-    }
+   public static boolean hudNoRisk() {
+      return instance != null && "No Risk".equals(instance.hudBackground.getValue());
+   }
 
-    /** RightShift menu backdrop: Blur, Aurora, Stars or Aurora + Stars. */
-    public static String menuBackground() {
-        return instance == null ? "Blur" : instance.menuBackground.getValue();
-    }
+   public static String hudBackgroundStyle() {
+      return instance == null ? "Clear" : instance.hudBackground.getValue();
+   }
 
-    /** 1, 2 or 3: refresh the glass backdrop copy every Nth frame. */
-    public static int glassRefreshInterval() {
-        if (instance == null) {
-            return 2;
-        }
-        return switch (instance.glassRefresh.getValue()) {
+   public static void setHudBackgroundStyle(String style) {
+      if (instance != null && ("Clear".equals(style) || "Frosted Glass".equals(style) || "No Risk".equals(style))) {
+         instance.hudBackground.setValue(style);
+      }
+   }
+
+   public static String mainMenuImagePath() {
+      return instance == null ? "" : instance.mainMenuImage.getValue();
+   }
+
+   public static String rshiftMenuImagePath() {
+      return instance == null ? "" : instance.rshiftMenuImage.getValue();
+   }
+
+   public static String singleplayerMenuImagePath() {
+      return instance == null ? "" : instance.singleplayerMenuImage.getValue();
+   }
+
+   public static String multiplayerMenuImagePath() {
+      return instance == null ? "" : instance.multiplayerMenuImage.getValue();
+   }
+
+   public static String optionsMenuImagePath() {
+      return instance == null ? "" : instance.optionsMenuImage.getValue();
+   }
+
+   public static void setMainMenuImagePath(String path) {
+      if (instance != null) {
+         instance.mainMenuImage.setValue(path == null ? "" : path);
+         ConfigManager.save();
+      }
+   }
+
+   public static void setSingleplayerMenuImagePath(String path) {
+      if (instance != null) {
+         instance.singleplayerMenuImage.setValue(path == null ? "" : path);
+         ConfigManager.save();
+      }
+   }
+
+   public static void setMultiplayerMenuImagePath(String path) {
+      if (instance != null) {
+         instance.multiplayerMenuImage.setValue(path == null ? "" : path);
+         ConfigManager.save();
+      }
+   }
+
+   public static void setOptionsMenuImagePath(String path) {
+      if (instance != null) {
+         instance.optionsMenuImage.setValue(path == null ? "" : path);
+         ConfigManager.save();
+      }
+   }
+
+   public static void setRshiftMenuImagePath(String path) {
+      if (instance != null) {
+         instance.rshiftMenuImage.setValue(path == null ? "" : path);
+         ConfigManager.save();
+      }
+   }
+
+   public static ColorSetting accentThemeSetting() {
+      return instance == null ? null : instance.accent;
+   }
+
+   public static int moduleColor() {
+      return instance == null ? -4907020 : instance.moduleColor.getValue();
+   }
+
+   public static boolean hudTextColorEnabled() {
+      return instance == null || instance.hudTextColorEnabled.isEnabled();
+   }
+
+   public static int hudTextColor() {
+      return instance == null ? -1 : instance.hudTextColor.getValue();
+   }
+
+   public static boolean hudIcons() {
+      return instance != null && instance.hudIcons.isEnabled();
+   }
+
+   public static boolean hudModuleBackground() {
+      return instance == null || instance.hudModuleBackground.isEnabled();
+   }
+
+   public static float cardCornerRadius() {
+      if (instance == null) {
+         return 18.0F;
+      }
+      if ("Square".equals(instance.moduleShape.getValue())) {
+         return 0.0F;
+      }
+      return Math.max(0.0F, Math.min(30.0F, 6.0F + instance.allRadius.getFloat()));
+   }
+
+   public static float hudCornerRadius(float base, float height) {
+      float limit = Math.max(0.0F, height / 2.0F);
+      if (instance == null) {
+         return Math.max(0.0F, Math.min(base, limit));
+      }
+      if ("Square".equals(instance.moduleShape.getValue())) {
+         return 0.0F;
+      }
+      float radius = instance.allRadius.getFloat();
+      if (Math.abs(radius - 12.0F) < 0.01F) {
+         return Math.max(0.0F, Math.min(base, limit));
+      }
+      return Math.max(0.0F, Math.min(radius, limit));
+   }
+
+   public static NumberSetting blurStrengthSetting() {
+      return instance == null ? null : instance.blurStrength;
+   }
+
+   public static float blurStrength() {
+      return instance == null ? 0.5F : instance.blurStrength.getFloat();
+   }
+
+   public static void forceLiquidGlass(boolean on) {
+      if (instance != null && instance.liquidGlass.isEnabled() != on) {
+         instance.liquidGlass.toggle();
+      }
+   }
+
+   public static String dashboardStyle() {
+      return instance == null ? "Glass" : instance.dashboardStyle.getValue();
+   }
+
+   public static int dashboardColorRgb() {
+      return instance == null ? 10133948 : instance.dashboardColor.getRgb() & 16777215;
+   }
+
+   public static boolean modulesSquare() {
+      return instance != null && "Square".equals(instance.moduleShape.getValue());
+   }
+
+   public static float clientRadius() {
+      return instance != null && "Square".equals(instance.clientShape.getValue()) ? 0.0F : 22.0F;
+   }
+
+   public static float cardWidthScale() {
+      return instance == null ? 1.0F : instance.cardWidth.getFloat();
+   }
+
+   public static String moduleStyle() {
+      return instance == null ? "Glass" : instance.moduleStyle.getValue();
+   }
+
+   public static boolean matchMenuStyle() {
+      return instance != null && instance.matchMenuStyle.isEnabled();
+   }
+
+
+
+   public static String menuBackground() {
+      return instance == null ? "Clear" : instance.menuBackground.getValue();
+   }
+
+   public static int menuBackgroundColorArgb() {
+      return instance == null ? -15132390 : 0xFF000000 | instance.menuBackgroundColor.getValue() & 0xFFFFFF;
+   }
+
+   public static int menuButtonAccentArgb() {
+      return instance == null ? -1643019 : instance.menuButtonAccent.getValue();
+   }
+
+   public static int buttonColorRgb() {
+      return instance == null ? -15132390 : 0xFF000000 | instance.buttonColor.getValue() & 0xFFFFFF;
+   }
+
+   public static int mainMenuBackgroundArgb() {
+      return instance == null ? -15987187 : instance.mainMenuBackgroundColor.getValue();
+   }
+
+   public static int menuTextColorArgb() {
+      return instance == null ? -1051656 : instance.menuTextColor.getValue();
+   }
+
+   public static boolean mainMenuCustomized() {
+      return instance != null
+         && (
+            CustomMenuImage.hasImage(CustomMenuImage.MAIN_MENU)
+               || buttonColorRgb() != -15132390
+               || mainMenuBackgroundArgb() != -15987187
+               || menuTextColorArgb() != -1051656
+               || !"OCTOCLIENT".equals(instance.menuTitle.getValue())
+         );
+   }
+
+   public static String menuTitleText() {
+      String value = instance == null ? "" : instance.menuTitle.getValue();
+      return value == null || value.isBlank() ? "OCTOCLIENT" : value;
+   }
+
+   public static String soundMode() {
+      return instance == null ? "67Client" : instance.soundMode.getValue();
+   }
+
+   public static void setSoundMode(String mode) {
+      if (instance != null) {
+         instance.soundMode.select(mode);
+      }
+   }
+
+
+   public static int glassRefreshInterval() {
+      if (instance == null) {
+         return 2;
+      } else {
+         String var0 = instance.glassRefresh.getValue();
+
+         return switch (var0) {
             case "Every Frame" -> 1;
             case "Every 3rd Frame" -> 3;
             default -> 2;
-        };
-    }
+         };
+      }
+   }
 
-    /** Fraction of the full frost disc that is sampled: 1.0, 0.6 or 0.35. */
-    public static float blurQualityScale() {
-        if (instance == null) {
-            return 1f;
-        }
-        return switch (instance.blurQuality.getValue()) {
-            case "Low" -> 0.35f;
-            case "Medium" -> 0.6f;
-            default -> 1f;
-        };
-    }
+   public static float blurQualityScale() {
+      if (instance == null) {
+         return 1.0F;
+      } else {
+         String var0 = instance.blurQuality.getValue();
 
-    /** Multiplier applied to the dashboard frost radius. */
-    public static float blurRadiusScale() {
-        return instance == null ? 1f : instance.blurRadius.getFloat();
-    }
+         return switch (var0) {
+            case "Low" -> 0.35F;
+            case "Medium" -> 0.6F;
+            default -> 1.0F;
+         };
+      }
+   }
 
-    /** Averaging window of the HUD frame counter, in milliseconds. */
-    public static int fpsWindowMillis() {
-        if (instance == null) {
-            return 500;
-        }
-        return switch (instance.fpsAveraging.getValue()) {
+   public static float blurRadiusScale() {
+      return instance == null ? 1.0F : instance.blurRadius.getFloat();
+   }
+
+   public static int fpsWindowMillis() {
+      if (instance == null) {
+         return 500;
+      } else {
+         String var0 = instance.fpsAveraging.getValue();
+
+         return switch (var0) {
             case "Fast (250 ms)" -> 250;
             case "Smooth (1000 ms)" -> 1000;
             default -> 500;
-        };
-    }
+         };
+      }
+   }
 
-    public static boolean popupSettingsEnabled() {
-        return instance != null && instance.settingsPresentation.getValue().equals("Popup");
-    }
+   public static boolean popupSettingsEnabled() {
+      return instance != null && instance.settingsPresentation.getValue().equals("Popup");
+   }
 
-    /** Button/toggle color of the bundled OneConfig window, packed ARGB. */
-    public static int oneConfigButtonColor() {
-        return instance == null ? 0xFFFFFFFF : instance.oneConfigButtonColor.getValue();
-    }
+   public static int oneConfigButtonColor() {
+      return instance == null ? -1 : instance.oneConfigButtonColor.getValue();
+   }
 
+   public static String appliedModuleStyle() {
+      return instance == null ? "Default" : instance.allModulesStyle.getValue();
+   }
 
-    /**
-     * Style currently shown as the applied one; {@code Default} means every module
-     * keeps its own Card Style.
-     */
-    public static String appliedModuleStyle() {
-        return instance == null ? "Default" : instance.allModulesStyle.getValue();
-    }
+   public static void applyModuleStyle(String style) {
+      if (instance != null && style != null) {
+         instance.allModulesStyle.select(style);
+         instance.pushedModuleStyle = style;
 
-    /**
-     * Applies one card style to every module card and HUD panel at once.
-     *
-     * <p>This is what the style picker calls. It writes the global setting first so
-     * the menu reads back the chosen style, then pushes it into the modules right
-     * away - the per-tick sync would also do it, but a preview has to be live.</p>
-     */
-    public static void applyModuleStyle(String style) {
-        if (instance == null || style == null) {
-            return;
-        }
-        instance.allModulesStyle.select(style);
-        instance.pushedModuleStyle = style;
-        for (Module module : ModuleManager.get().getModules()) {
-            if (module == instance) {
-                continue;
+         for (Module module : ModuleManager.get().getModules()) {
+            if (module != instance) {
+               module.setCardStyle(style);
             }
-            module.setCardStyle(style);
-        }
-        dev.octoclient.config.ConfigManager.save();
-    }
+         }
 
-    /**
-     * Copies the all-modules style into every module when the user changes it.
-     *
-     * <p>Like the radius sync, the first call only records the loaded value, so a
-     * launch never overwrites the per-module styles saved in the config.</p>
-     */
-    public static void syncModuleStyle() {
-        if (instance == null) {
-            return;
-        }
-        String value = instance.allModulesStyle.getValue();
-        if (instance.pushedModuleStyle == null) {
+         syncModuleBackgrounds();
+         ConfigManager.save();
+      }
+   }
+
+   public static void syncModuleStyle() {
+      if (instance != null) {
+         String value = instance.allModulesStyle.getValue();
+         if (instance.pushedModuleStyle == null) {
             instance.pushedModuleStyle = value;
-            return;
-        }
-        if (value.equals(instance.pushedModuleStyle)) {
-            return;
-        }
-        instance.pushedModuleStyle = value;
-        for (Module module : ModuleManager.get().getModules()) {
-            if (module == instance) {
-                continue;
-            }
-            module.setCardStyle(value);
-        }
-    }
+         } else if (!value.equals(instance.pushedModuleStyle)) {
+            instance.pushedModuleStyle = value;
 
-    /**
-     * Applies the global radius to every module when the user moves it.
-     *
-     * <p>The first call only records the loaded value: otherwise every launch
-     * would flatten the per-module radii that were saved to the config. After
-     * that, a changed value is copied into all modules — including this one.</p>
-     */
-    public static void syncGlobalRadius() {
-        if (instance == null) {
-            return;
-        }
-        double value = instance.allRadius.getSnapped();
-        if (instance.pushedRadius < 0) {
-            instance.pushedRadius = value;
-            return;
-        }
-        if (Math.abs(value - instance.pushedRadius) < 1.0e-6) {
-            return;
-        }
-        instance.pushedRadius = value;
-        for (Module module : ModuleManager.get().getModules()) {
-            if (module == instance) {
-                continue;
+            for (Module module : ModuleManager.get().getModules()) {
+               if (module != instance) {
+                  module.setCardStyle(value);
+               }
             }
-            module.roundness().setRaw(value);
-        }
-    }
+         }
+
+         syncModuleBackgrounds();
+      }
+   }
+
+   /** True if the main module style setting still gives module cards a background. */
+   public static boolean globalModuleBackground() {
+      if (instance == null) {
+         return true;
+      }
+      String style;
+      if (instance.matchMenuStyle.isEnabled()) {
+         style = instance.dashboardStyle.getValue();
+      } else if (instance.allModulesStyle.getValue() != null && !"Default".equals(instance.allModulesStyle.getValue())) {
+         style = instance.allModulesStyle.getValue();
+      } else {
+         style = instance.moduleStyle.getValue();
+      }
+      return style == null || !"Clear".equals(style);
+   }
+
+   /** Turns every module background off or on together when the main setting changes. */
+   private static void syncModuleBackgrounds() {
+      if (instance == null) {
+         return;
+      }
+      boolean on = globalModuleBackground();
+      if (instance.pushedModuleBackground == null) {
+         instance.pushedModuleBackground = on;
+         if (on) {
+            return;
+         }
+      } else if (instance.pushedModuleBackground == on) {
+         return;
+      }
+      instance.pushedModuleBackground = on;
+      for (Module module : ModuleManager.get().getModules()) {
+         if (module != instance) {
+            module.setModuleBackground(on);
+         }
+      }
+   }
+
+   public static void syncGlobalRadius() {
+      if (instance != null) {
+         double value = instance.allRadius.getSnapped();
+         if (instance.pushedRadius < 0.0) {
+            instance.pushedRadius = value;
+         } else if (!(Math.abs(value - instance.pushedRadius) < 1.0E-6)) {
+            instance.pushedRadius = value;
+
+            for (Module module : ModuleManager.get().getModules()) {
+               if (module != instance) {
+                  module.roundness().setRaw(value);
+               }
+            }
+         }
+      }
+   }
+
+   public static void syncGlobalColor() {
+      if (instance != null) {
+         int value = instance.moduleColor.getValue();
+         if (instance.pushedModuleColor == null) {
+            instance.pushedModuleColor = value;
+         } else if (instance.pushedModuleColor != value) {
+            instance.pushedModuleColor = value;
+
+            // Only HUD modules take the global Module Color; other modules keep their own colors.
+            int opaque = value | 0xFF000000;
+            for (Module module : ModuleManager.get().getModules()) {
+               if (module != instance && module.getCategory() == ModuleCategory.HUD) {
+                  module.applyAccentColor(opaque);
+               }
+            }
+
+            instance.colorSavePending = true;
+            instance.colorSaveAt = System.nanoTime();
+         }
+
+         if (instance.colorSavePending && System.nanoTime() - instance.colorSaveAt > 800_000_000L) {
+            instance.colorSavePending = false;
+            ConfigManager.save();
+         }
+      }
+   }
 }

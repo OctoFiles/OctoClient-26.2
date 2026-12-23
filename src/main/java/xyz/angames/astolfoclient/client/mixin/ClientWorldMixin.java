@@ -1,0 +1,46 @@
+package xyz.angames.astolfoclient.client.mixin;
+
+import java.awt.Color;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.Camera;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.SkyRenderer;
+import net.minecraft.client.renderer.state.level.SkyRenderState;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import xyz.angames.astolfoclient.client.AstolfoclientClient;
+import xyz.angames.astolfoclient.client.config.ThemeManager;
+import xyz.angames.astolfoclient.client.module.modules.render.AmbientsModule;
+
+@Environment(EnvType.CLIENT)
+@Mixin({SkyRenderer.class})
+public class ClientWorldMixin {
+   @Inject(
+      method = {"extractRenderState"},
+      at = {@At("RETURN")}
+   )
+   private void onGetSkyColor(ClientLevel world, float tickDelta, Camera camera, SkyRenderState state, CallbackInfo ci) {
+      if (AstolfoclientClient.moduleManager != null) {
+         AmbientsModule ambients = (AmbientsModule)AstolfoclientClient.moduleManager.getModuleByName("Ambients");
+         float strength;
+         if (ambients != null && ambients.isEnabled() && ambients.customSkybox.get() && (strength = (float)ambients.skyboxStrength.get()) > 0.0F) {
+            Color themeColor = new Color(ThemeManager.getThemedColor(0L));
+            int originalColor = state.skyColor;
+            int origR = originalColor >> 16 & 0xFF;
+            int origG = originalColor >> 8 & 0xFF;
+            int origB = originalColor & 0xFF;
+            int themeR = themeColor.getRed();
+            int themeG = themeColor.getGreen();
+            int themeB = themeColor.getBlue();
+            int finalR = (int)((float)origR * (1.0F - strength) + (float)themeR * strength);
+            int finalG = (int)((float)origG * (1.0F - strength) + (float)themeG * strength);
+            int finalB = (int)((float)origB * (1.0F - strength) + (float)themeB * strength);
+            int finalColor = finalR << 16 | finalG << 8 | finalB;
+            state.skyColor = finalColor;
+         }
+      }
+   }
+}

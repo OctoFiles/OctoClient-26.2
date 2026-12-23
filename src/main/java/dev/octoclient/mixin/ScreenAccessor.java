@@ -7,11 +7,11 @@ import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(Screen.class)
+@Mixin({Screen.class})
 public interface ScreenAccessor {
-    @Invoker("addRenderableWidget")
-    <T extends GuiEventListener & Renderable & NarratableEntry> T octoclient$addRenderableWidget(T widget);
+   @Invoker("addRenderableWidget")
+   <T extends GuiEventListener & Renderable & NarratableEntry> T octoclient$addRenderableWidget(T var1);
 
-    @Invoker("removeWidget")
-    void octoclient$removeWidget(GuiEventListener widget);
+   @Invoker("removeWidget")
+   void octoclient$removeWidget(GuiEventListener var1);
 }

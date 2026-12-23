@@ -1,48 +1,40 @@
 package dev.octoclient.module.hud;
 
 import dev.octoclient.module.setting.BooleanSetting;
-import dev.octoclient.ui.Theme;
-import dev.octoclient.util.Draw;
+import java.util.Locale;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.phys.Vec3;
 
-/** Horizontal movement speed in blocks per second. */
 public class SpeedHud extends HudModule {
-    private final BooleanSetting vertical = new BooleanSetting("Vertical", "Include Y speed", false);
+   private final BooleanSetting vertical = new BooleanSetting("Vertical", "Include Y speed", false);
+   private float smoothed;
+   private boolean primed;
 
-    /** Exponentially smoothed reading so the digits don't flicker every frame. */
-    private float smoothed;
-    private boolean primed;
+   public SpeedHud() {
+      super("Speed", "Movement in blocks per second", 'S');
+      this.x = 4.0F;
+      this.y = 4.0F;
+      this.addSetting(this.vertical);
+   }
 
-    public SpeedHud() {
-        super("Speed", "Movement in blocks per second", 'S');
-        this.x = 4;
-        this.y = 4;
-        addSetting(vertical);
-    }
-
-    @Override
-    public void render(HudDrawContext ctx, float tickDelta) {
-        LocalPlayer player = ctx.player();
-        if (player == null) {
-            return;
-        }
-
-        var delta = player.getDeltaMovement();
-        double raw = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
-        if (vertical.isEnabled()) {
+   @Override
+   public void render(HudDrawContext ctx, float tickDelta) {
+      LocalPlayer player = ctx.player();
+      if (player != null) {
+         Vec3 delta = player.getDeltaMovement();
+         double raw = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+         if (this.vertical.isEnabled()) {
             raw = delta.length();
-        }
-        // getDeltaMovement is per tick; multiply to get blocks per second.
-        float bps = (float) (raw * 20.0);
+         }
 
-        if (!primed) {
-            primed = true;
-            smoothed = bps;
-        }
-        // Smooth over roughly a quarter second of frames.
-        smoothed += (bps - smoothed) * 0.25f;
+         float bps = (float)(raw * 20.0);
+         if (!this.primed) {
+            this.primed = true;
+            this.smoothed = bps;
+         }
 
-        String text = String.format(java.util.Locale.ROOT, "SPEED %.2f bps", smoothed);
-        chip(ctx, text, Theme.TEXT_SECONDARY);
-    }
+         this.smoothed = this.smoothed + (bps - this.smoothed) * 0.25F;
+         this.pxStat(ctx, "trend", String.format(Locale.ROOT, "%.2f", this.smoothed), "b/s", PX_TEXT);
+      }
+   }
 }

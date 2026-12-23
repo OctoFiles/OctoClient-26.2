@@ -10,11 +10,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Sends Criticals spoof packets right before the attack packet. */
-@Mixin(MultiPlayerGameMode.class)
+@Mixin({MultiPlayerGameMode.class})
 public class CriticalsMixin {
-    @Inject(method = "attack", at = @At("HEAD"))
-    private void octoclient$criticals(Player player, Entity target, CallbackInfo ci) {
-        Criticals.beforeAttack(Minecraft.getInstance(), player);
-    }
+   @Inject(
+      method = {"attack"},
+      at = {@At("HEAD")}
+   )
+   private void octoclient$criticals(Player player, Entity target, CallbackInfo ci) {
+      Criticals.beforeAttack(Minecraft.getInstance(), player);
+   }
 }

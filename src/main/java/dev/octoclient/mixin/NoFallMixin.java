@@ -8,11 +8,14 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/** Rewrites outgoing movement packets while NoFall is active. */
-@Mixin(ClientCommonPacketListenerImpl.class)
+@Mixin({ClientCommonPacketListenerImpl.class})
 public class NoFallMixin {
-    @ModifyVariable(method = "send", at = @At("HEAD"), argsOnly = true)
-    private Packet<?> octoclient$noFall(Packet<?> packet) {
-        return NoFall.rewrite(packet, Minecraft.getInstance().player);
-    }
+   @ModifyVariable(
+      method = {"send"},
+      at = {@At("HEAD")},
+      argsOnly = true
+   )
+   private Packet<?> octoclient$noFall(Packet<?> packet) {
+      return NoFall.rewrite(packet, Minecraft.getInstance().player);
+   }
 }

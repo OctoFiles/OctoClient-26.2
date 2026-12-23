@@ -1,0 +1,26 @@
+{
+	"required": true,
+	"package": "dev.beli.skylyrics.mixin",
+	"plugin": "dev.beli.skylyrics.mixin.SkyLyricsMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"BossHealthOverlayAccessor",
+		"ChatComponentAccessor",
+		"DebugScreenOverlayMixin",
+		"FontPageMixin",
+		"FontTextureMixin",
+		"GlyphStitcherMixin",
+		"GuiMixin",
+		"GuiOverlayAccessor",
+		"LevelRendererMixin",
+		"MinecraftFrameMixin",
+		"NowPlayingToastMixin",
+		"SubtitleOverlayAccessor",
+		"SubtitleTextAccessor",
+		"ToastsAccessor",
+		"TrueTypeGlyphMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

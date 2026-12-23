@@ -3,61 +3,54 @@ package dev.octoclient.module.secret;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.BooleanSetting;
 import dev.octoclient.module.setting.NumberSetting;
-import net.minecraft.client.Minecraft;
-
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
-/** Watches the client responsiveness and reports tick stalls. */
 public class AntiFreeze extends Module implements Module.Tickable, Module.WorldRenderable {
-    private final NumberSetting threshold = new NumberSetting("threshold-ms",
-            "Tick gap considered a freeze.", 250, 50, 2000, 50);
-    private final BooleanSetting warn = new BooleanSetting("warn",
-            "Prints a warning after a freeze.", true);
+   private final NumberSetting threshold = new NumberSetting("threshold-ms", "Tick gap considered a freeze.", 250.0, 50.0, 2000.0, 50.0);
+   private final BooleanSetting warn = new BooleanSetting("warn", "Prints a warning after a freeze.", true);
+   private long lastTick;
+   private long lastGapMs;
+   private long worstGapMs;
+   private long freezeCount;
 
-    private long lastTick;
-    private long lastGapMs;
-    private long worstGapMs;
-    private long freezeCount;
+   public AntiFreeze() {
+      super("AntiFreeze", "Detects frozen game states and client stalls.", 'F');
+      this.addSetting(this.threshold);
+      this.addSetting(this.warn);
+   }
 
-    public AntiFreeze() {
-        super("AntiFreeze", "Detects frozen game states and client stalls.", 'F');
-        addSetting(threshold);
-        addSetting(warn);
-    }
+   @Override
+   protected void onDisable() {
+      this.lastGapMs = 0L;
+      this.worstGapMs = 0L;
+      this.freezeCount = 0L;
+      this.lastTick = 0L;
+   }
 
-    @Override
-    protected void onDisable() {
-        lastGapMs = 0;
-        worstGapMs = 0;
-        freezeCount = 0;
-        lastTick = 0;
-    }
-
-    @Override
-    public void onTick(Minecraft client) {
-        long now = System.nanoTime();
-        if (lastTick != 0L) {
-            lastGapMs = (now - lastTick) / 1_000_000L;
-            if (lastGapMs > threshold.getInt()) {
-                freezeCount++;
-                worstGapMs = Math.max(worstGapMs, lastGapMs);
-                if (warn.isEnabled() && client.player != null) {
-                    client.player.sendOverlayMessage(net.minecraft.network.chat.Component.literal(
-                            "AntiFreeze: " + lastGapMs + " ms"));
-                }
+   @Override
+   public void onTick(Minecraft client) {
+      long now = System.nanoTime();
+      if (this.lastTick != 0L) {
+         this.lastGapMs = (now - this.lastTick) / 1000000L;
+         if (this.lastGapMs > (long)this.threshold.getInt()) {
+            this.freezeCount++;
+            this.worstGapMs = Math.max(this.worstGapMs, this.lastGapMs);
+            if (this.warn.isEnabled() && client.player != null) {
+               client.player.sendOverlayMessage(Component.literal("AntiFreeze: " + this.lastGapMs + " ms"));
             }
-        }
-        lastTick = now;
-    }
+         }
+      }
 
-    @Override
-    public void onRenderWorld(Minecraft client) {
-        if (client.player == null) {
-            return;
-        }
-        String text = String.format(Locale.ROOT, "tick %d ms · stalls %d · worst %d ms",
-                lastGapMs, freezeCount, worstGapMs);
-        Viz.label(client.player.position().add(0, 2.2, 0), text,
-                lastGapMs > threshold.getInt() ? 0xFFFF4444 : 0xFF55FF55);
-    }
+      this.lastTick = now;
+   }
+
+   @Override
+   public void onRenderWorld(Minecraft client) {
+      if (client.player != null) {
+         String text = String.format(Locale.ROOT, "tick %d ms · stalls %d · worst %d ms", this.lastGapMs, this.freezeCount, this.worstGapMs);
+         Viz.label(client.player.position().add(0.0, 2.2, 0.0), text, this.lastGapMs > (long)this.threshold.getInt() ? -48060 : -11141291);
+      }
+   }
 }

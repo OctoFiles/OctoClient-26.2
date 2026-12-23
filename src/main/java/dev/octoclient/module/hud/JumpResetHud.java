@@ -4,57 +4,57 @@ import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.BooleanSetting;
 import dev.octoclient.module.setting.ColorSetting;
 import dev.octoclient.module.setting.NumberSetting;
-import dev.octoclient.ui.Theme;
+import net.minecraft.client.Minecraft;
 
-/** Damage-timing cue that leaves the jump input under the player's control. */
 public class JumpResetHud extends HudModule implements Module.Tickable {
-    private final NumberSetting cueTicks =
-            new NumberSetting("Cue Duration", "How long to show the jump cue in ticks", 4.0, 1.0, 12.0, 1.0);
-    private final BooleanSetting movingOnly =
-            new BooleanSetting("Moving Only", "Only show the cue while moving", true);
-    private final ColorSetting cueColor = new ColorSetting("Cue Color", "Color of the jump cue", 0xFFFFC857);
+   private final NumberSetting cueTicks = new NumberSetting("Cue Duration", "How long to show the jump cue in ticks", 4.0, 1.0, 12.0, 1.0);
+   private final BooleanSetting movingOnly = new BooleanSetting("Moving Only", "Only show the cue while moving", true);
+   private final ColorSetting cueColor = new ColorSetting("Cue Color", "Color of the jump cue", -14249);
+   private float previousHealth = Float.NaN;
+   private int remainingCueTicks;
 
-    private float previousHealth = Float.NaN;
-    private int remainingCueTicks;
+   public JumpResetHud() {
+      super("Jump Reset", "Shows a manual cue when incoming damage may be reset with a timed jump", 'J');
+      this.addSetting(this.cueTicks);
+      this.addSetting(this.movingOnly);
+      this.addSetting(this.cueColor);
+      this.x = 4.0F;
+      this.y = 64.0F;
+   }
 
-    public JumpResetHud() {
-        super("Jump Reset", "Shows a manual cue when incoming damage may be reset with a timed jump", 'J');
-        addSetting(cueTicks);
-        addSetting(movingOnly);
-        addSetting(cueColor);
-        x = 4;
-        y = 64;
-    }
+   @Override
+   protected void onEnable() {
+      this.previousHealth = Float.NaN;
+      this.remainingCueTicks = 0;
+   }
 
-    @Override
-    protected void onEnable() {
-        previousHealth = Float.NaN;
-        remainingCueTicks = 0;
-    }
+   @Override
+   public void onTick(Minecraft client) {
+      if (client.player != null && client.level != null) {
+         float health = client.player.getHealth();
+         if (Float.isNaN(this.previousHealth)
+            || !(health < this.previousHealth)
+            || this.movingOnly.isEnabled() && !(client.player.getDeltaMovement().horizontalDistanceSqr() > 0.0025)) {
+            if (this.remainingCueTicks > 0) {
+               this.remainingCueTicks--;
+            }
+         } else {
+            this.remainingCueTicks = this.cueTicks.getInt();
+         }
 
-    @Override
-    public void onTick(net.minecraft.client.Minecraft client) {
-        if (client.player == null || client.level == null) {
-            previousHealth = Float.NaN;
-            remainingCueTicks = 0;
-            return;
-        }
-        float health = client.player.getHealth();
-        if (!Float.isNaN(previousHealth) && health < previousHealth
-                && (!movingOnly.isEnabled() || client.player.getDeltaMovement().horizontalDistanceSqr() > 0.0025)) {
-            remainingCueTicks = cueTicks.getInt();
-        } else if (remainingCueTicks > 0) {
-            remainingCueTicks--;
-        }
-        previousHealth = health;
-    }
+         this.previousHealth = health;
+      } else {
+         this.previousHealth = Float.NaN;
+         this.remainingCueTicks = 0;
+      }
+   }
 
-    @Override
-    public void render(HudDrawContext ctx, float tickDelta) {
-        if (remainingCueTicks > 0) {
-            chip(ctx, "JUMP!", cueColor.getValue());
-        } else {
-            chip(ctx, "Jump Reset ready", Theme.TEXT_MUTED);
-        }
-    }
+   @Override
+   public void render(HudDrawContext ctx, float tickDelta) {
+      if (this.remainingCueTicks > 0) {
+         this.pxStat(ctx, "up", "JUMP!", "Jump Reset", this.cueColor.getValue());
+      } else {
+         this.pxStat(ctx, "up", "Ready", "Jump Reset", PX_TEXT);
+      }
+   }
 }

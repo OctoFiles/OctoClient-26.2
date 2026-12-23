@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "package": "com.nnpg.glazed.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "GlazedTitleBackgroundMixin",
+    "SwingDurationMixin",
+    "HandledScreenMixin",
+    "DefaultSettingsWidgetFactoryAccessor",
+    "DefaultSettingsWidgetFactoryMixin",
+    "ClientPlayNetworkHandlerMixin",
+    "CameraMixin",
+    "EntityMixin",
+    "TridentItemMixin",
+    "MeteorModulesHiddenMixin",
+    "GlazedTitleCreditsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

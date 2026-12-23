@@ -9,18 +9,21 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Lets AntiHunger spoof sprint/onGround packets on their way out. */
-@Mixin(ClientCommonPacketListenerImpl.class)
+@Mixin({ClientCommonPacketListenerImpl.class})
 public class AntiHungerMixin {
-    @Inject(method = "send", at = @At("HEAD"), cancellable = true)
-    private void octoclient$antiHunger(Packet<?> packet, CallbackInfo ci) {
-        Minecraft client = Minecraft.getInstance();
-        Packet<?> replacement = AntiHunger.transform(packet, client);
-        if (replacement != packet) {
-            ci.cancel();
-            if (replacement != null && client.getConnection() != null) {
-                client.getConnection().send(replacement);
-            }
-        }
-    }
+   @Inject(
+      method = {"send"},
+      at = {@At("HEAD")},
+      cancellable = true
+   )
+   private void octoclient$antiHunger(Packet<?> packet, CallbackInfo ci) {
+      Minecraft client = Minecraft.getInstance();
+      Packet<?> replacement = AntiHunger.transform(packet, client);
+      if (replacement != packet) {
+         ci.cancel();
+         if (replacement != null && client.getConnection() != null) {
+            client.getConnection().send(replacement);
+         }
+      }
+   }
 }

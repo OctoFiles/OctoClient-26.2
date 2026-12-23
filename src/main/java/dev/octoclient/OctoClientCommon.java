@@ -7,11 +7,10 @@ import dev.octoclient.network.CosmeticSyncServer;
 import net.fabricmc.api.ModInitializer;
 
 public final class OctoClientCommon implements ModInitializer {
-    @Override
-    public void onInitialize() {
-        CapePayloads.registerTypes();
-        CapeSyncServer.initialize();
-        CosmeticPayloads.registerTypes();
-        CosmeticSyncServer.initialize();
-    }
+   public void onInitialize() {
+      CapePayloads.registerTypes();
+      CapeSyncServer.initialize();
+      CosmeticPayloads.registerTypes();
+      CosmeticSyncServer.initialize();
+   }
 }

@@ -8,139 +8,121 @@ import dev.octoclient.module.setting.BooleanSetting;
 import dev.octoclient.ui.Theme;
 import dev.octoclient.util.Anim;
 import dev.octoclient.util.Draw;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-/** Right-aligned chips listing the enabled modules, ranked by length. */
 public class ArraylistHud extends HudModule {
-    private static final int[] RANK_COLORS = {
-            0xFFFFFFFF,      // white
-            0xFFA3A3A3,      // neutral-400
-            0xFF737373,      // neutral-500
-            0xFF525252,      // neutral-600
-            0xFF3A3A3A,      // dark-600
-    };
+   private static final int[] RANK_COLORS = new int[]{-1, -6052957, -9211021, -11382190, -12961222};
+   private final BooleanSetting lowerCase = new BooleanSetting("Lowercase", "Render names in lowercase", false);
+   private final Map<String, Float> slideAnimations = new HashMap<>();
+   private final List<Module> enabled = new ArrayList<>();
+   private final Set<String> liveNames = new HashSet<>();
+   private int enabledSignature;
+   private ToggleAnimations animationsModule;
 
-    private final BooleanSetting lowerCase = new BooleanSetting("Lowercase", "Render names in lowercase", false);
+   public ArraylistHud() {
+      super("Arraylist", "Enabled modules list", 'L');
+      this.addSetting(this.lowerCase);
+      this.x = 210.0F;
+      this.y = 4.0F;
+   }
 
-    private final Map<String, Float> slideAnimations = new HashMap<>();
-    /** Reused between frames instead of a fresh list, sort and set per frame. */
-    private final List<Module> enabled = new ArrayList<>();
-    private final java.util.Set<String> liveNames = new java.util.HashSet<>();
-    private int enabledSignature;
-    private ToggleAnimations animationsModule;
+   @Override
+   public void render(HudDrawContext ctx, float tickDelta) {
+      ToggleAnimations animModule = this.animationsModule;
+      if (animModule == null) {
+         this.animationsModule = animModule = ModuleManager.get().byName("Toggle Animations", ToggleAnimations.class).orElse(null);
+      }
 
-    public ArraylistHud() {
-        super("Arraylist", "Enabled modules list", 'L');
-        addSetting(lowerCase);
-        this.x = 210;
-        this.y = 4;
-    }
+      boolean animate = animModule == null || animModule.isEnabled();
+      ToggleAnimations.Style style = animModule == null ? ToggleAnimations.Style.SLIDE : ToggleAnimations.Style.of(animModule.transitionStyle());
+      float rate = 0.4F * (animModule == null ? 1.0F : animModule.speedMultiplier());
+      int signature = 17;
+      this.enabled.clear();
 
-    @Override
-    public void render(HudDrawContext ctx, float tickDelta) {
-        ToggleAnimations animModule = animationsModule;
-        if (animModule == null) {
-            animationsModule = animModule = ModuleManager.get()
-                    .byName("Toggle Animations", ToggleAnimations.class).orElse(null);
-        }
-        boolean animate = animModule == null || animModule.isEnabled();
-        ToggleAnimations.Style style = animModule == null
-                ? ToggleAnimations.Style.SLIDE
-                : ToggleAnimations.Style.of(animModule.transitionStyle());
-        float rate = 0.4f * (animModule == null ? 1f : animModule.speedMultiplier());
+      for (Module module : ModuleManager.get().getModules()) {
+         if (module.isEnabled() && module.getCategory() != ModuleCategory.SETTINGS && module.getCategory() != ModuleCategory.HUD) {
+            this.enabled.add(module);
+            signature = signature * 31 + module.getName().hashCode();
+         }
+      }
 
-        // Collected and sorted only when the enabled set actually changes: the
-        // per-frame sort plus its text-width lookups were the most expensive
-        // part of this module.
-        int signature = 17;
-        enabled.clear();
-        for (Module module : ModuleManager.get().getModules()) {
-            if (module.isEnabled() && module.getCategory() != ModuleCategory.SETTINGS
-                    && module.getCategory() != ModuleCategory.HUD) {
-                enabled.add(module);
-                signature = signature * 31 + module.getName().hashCode();
-            }
-        }
-        if (signature != enabledSignature) {
-            enabledSignature = signature;
-            enabled.sort(Comparator.comparingInt((Module m) -> ctx.textWidth(m.getName())).reversed());
-            liveNames.clear();
-            for (Module module : enabled) {
-                liveNames.add(module.getName());
-            }
-            slideAnimations.keySet().retainAll(liveNames);
-        }
-        // No active module means no list: leaving the old panel drawn showed an empty box.
-        if (enabled.isEmpty()) {
-            slideAnimations.clear();
-            width = 0;
-            height = 0;
-            return;
-        }
+      if (signature != this.enabledSignature) {
+         this.enabledSignature = signature;
+         this.enabled.sort(Comparator.<Module>comparingInt(m -> ctx.textWidth(m.getName())).reversed());
+         this.liveNames.clear();
 
-        int lineH = ctx.textHeight() + 3;
-        int padX = 8;
-        int gap = 2;
-        float right = x + width;
-        float cy = y;
-        int maxW = 0;
-        int index = 0;
+         for (Module modulex : this.enabled) {
+            this.liveNames.add(modulex.getName());
+         }
 
-        for (Module module : enabled) {
-            String text = lowerCase.isEnabled()
-                    ? module.getName().toLowerCase(Locale.ROOT) : module.getName();
+         this.slideAnimations.keySet().retainAll(this.liveNames);
+      }
+
+      if (this.enabled.isEmpty()) {
+         this.slideAnimations.clear();
+         this.width = 0.0F;
+         this.height = 0.0F;
+      } else {
+         int lineH = ctx.textHeight() + 3;
+         int padX = 8;
+         int gap = 2;
+         float right = this.x + this.width;
+         float cy = this.y;
+         int maxW = 0;
+         int index = 0;
+
+         for (Module modulex : this.enabled) {
+            String text = this.lowerCase.isEnabled() ? modulex.getName().toLowerCase(Locale.ROOT) : modulex.getName();
             int entryW = ctx.textWidth(text) + padX * 2 + 3;
             maxW = Math.max(maxW, entryW);
-
-            float anim = slideAnimations.getOrDefault(module.getName(), animate ? 0f : 1f);
-            anim = Anim.approach(anim, 1, rate, tickDelta);
-            slideAnimations.put(module.getName(), anim);
-
+            float anim = this.slideAnimations.getOrDefault(modulex.getName(), animate ? 0.0F : 1.0F);
+            anim = Anim.approach(anim, 1.0F, rate, tickDelta);
+            this.slideAnimations.put(modulex.getName(), anim);
             float eased = Anim.easeOut(anim);
+            float scale = 1.0F;
             float ex;
-            float scale = 1f;
             switch (style) {
-                case FADE -> ex = right - entryW;
-                case POP -> {
-                    ex = right - entryW;
-                    // Slight overshoot so chips pop past full size then settle.
-                    scale = Anim.lerp(0.7f, 1f, Anim.easeOutBack(anim));
-                }
-                default -> ex = right - entryW + (1f - eased) * (entryW + 6);
+               case FADE:
+                  ex = right - (float)entryW;
+                  break;
+               case POP:
+                  ex = right - (float)entryW;
+                  scale = Anim.lerp(0.7F, 1.0F, Anim.easeOutBack(anim));
+                  break;
+               default:
+                  ex = right - (float)entryW + (1.0F - eased) * (float)(entryW + 6);
             }
-            int alpha = (int) (Anim.clamp01(anim) * 255);
 
-            // Pop scales about the chip's right edge so it grows out of the screen edge.
+            int alpha = (int)(Anim.clamp01(anim) * 255.0F);
             if (style == ToggleAnimations.Style.POP) {
-                ctx.gfx.pose().pushMatrix();
-                ctx.gfx.pose().translate(right, cy + lineH / 2f);
-                ctx.gfx.pose().scale(scale, scale);
-                ctx.gfx.pose().translate(-right, -(cy + lineH / 2f));
+               ctx.gfx.pose().pushMatrix();
+               ctx.gfx.pose().translate(right, cy + (float)lineH / 2.0F);
+               ctx.gfx.pose().scale(scale, scale);
+               ctx.gfx.pose().translate(-right, -(cy + (float)lineH / 2.0F));
             }
 
-            // Chip: dark rounded-left pill with a rank-colored right border. The
-            // drop shadow on every entry doubled this loop's fill count for a
-            // 1 px offset that is invisible on the HUD, so only the chip is drawn.
-            Draw.roundedRect(ctx.gfx, (int) ex, (int) cy, entryW, lineH, 4,
-                    Theme.withAlpha(Theme.DARK_900, (int) (0.9f * alpha)));
+            this.drawPanel(ctx, (int)ex, (int)cy, entryW, lineH, 4, PX_PANEL_TINT, 0.9F, 0.0F, 70);
             int rank = Math.min(index++, RANK_COLORS.length - 1);
-            ctx.fill(ex + entryW - 3, cy + 1, ex + entryW - 1, cy + lineH - 1,
-                    Theme.withAlpha(RANK_COLORS[rank], alpha));
-            ctx.drawText(text, ex + padX, cy + 2, Theme.withAlpha(Theme.TEXT_SECONDARY, alpha), false);
-
+            int dotColor = this.color();
+            Draw.shapeF(ctx.gfx, ex + 4.0F, cy + (float)lineH / 2.0F - 1.5F, 3.0F, 3.0F, 1.5F, Theme.withAlpha(dotColor, alpha));
+            ctx.fill(ex + (float)entryW - 3.0F, cy + 1.5F, ex + (float)entryW - 1.5F, cy + (float)lineH - 1.5F, Theme.withAlpha(dotColor, alpha));
+            pxText(ctx, text, ex + (float)padX, cy + 2.0F, Theme.withAlpha(PX_TEXT, alpha));
             if (style == ToggleAnimations.Style.POP) {
-                ctx.gfx.pose().popMatrix();
+               ctx.gfx.pose().popMatrix();
             }
-            cy += lineH + gap;
-        }
 
-        this.width = maxW;
-        this.height = cy - y - gap;
-    }
+            cy += (float)(lineH + gap);
+         }
+
+         this.width = (float)maxW;
+         this.height = cy - this.y - (float)gap;
+      }
+   }
 }

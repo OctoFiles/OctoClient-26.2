@@ -1,424 +1,390 @@
 package dev.octoclient.module.hud;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.octoclient.OctoClient;
+import dev.octoclient.module.setting.ActionSetting;
 import dev.octoclient.module.setting.BooleanSetting;
 import dev.octoclient.module.setting.ColorSetting;
 import dev.octoclient.module.setting.ModeSetting;
 import dev.octoclient.module.setting.NumberSetting;
-import dev.octoclient.module.setting.ActionSetting;
 import dev.octoclient.ui.Theme;
 import dev.octoclient.util.Anim;
 import dev.octoclient.util.ClickCounter;
 import dev.octoclient.util.Draw;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
-import com.mojang.blaze3d.platform.InputConstants;
 
-/** WASD keys plus LMB/RMB chips with live CPS, styled like the reference design. */
 public class KeystrokesHud extends HudModule {
-    /** Dev-only: {@code -Doctoclient.keystrokesPressed} holds every cap down for captures. */
-    private static final boolean FORCE_PRESSED = Boolean.getBoolean("octoclient.keystrokesPressed");
-    private static volatile KeystrokesHud instance;
-    private static volatile long leftClickUntilNanos;
-    private static volatile long rightClickUntilNanos;
+   private static final int CAP_IDLE = -16119788;
+   private static final int CAP_PRESSED = -4907020;
+   private static final int CAP_RIM = 520093695;
+   private static final int CAP_RIM_PRESSED = -592897;
+   private static final int TEXT_IDLE = -4936494;
+   private static final int TEXT_PRESSED = -592897;
+   private static final boolean FORCE_PRESSED = Boolean.getBoolean("octoclient.keystrokesPressed");
+   private static volatile KeystrokesHud instance;
+   private static volatile long leftClickUntilNanos;
+   private static volatile long rightClickUntilNanos;
+   private final NumberSetting scale = new NumberSetting("HUD Scale", "Size of the widget", 1.0, 0.7, 2.5, 0.1);
+   private final ModeSetting layout = new ModeSetting("Layout", "Choose key cap density", "Grid", List.of("Grid", "Compact"));
+   private final ModeSetting mode = new ModeSetting(
+      "Mode", "Standard: WASD and mouse; Hotkeys: only keys with a keybind; Keyboard: full layout", "Standard", List.of("Standard", "Hotkeys", "Keyboard")
+   );
+   private final NumberSetting corners = new NumberSetting("Corners", "Key cap corner radius", 6.0, 0.0, 18.0, 1.0);
+   private final NumberSetting fontSize = new NumberSetting("Font Size", "Key label size", 1.0, 0.7, 2.0, 0.1);
+   private final NumberSetting keyGap = new NumberSetting("Key Gap", "Space between key caps", 3.0, 0.0, 10.0, 1.0);
+   private final BooleanSetting showMouse = new BooleanSetting("Mouse", "Show LMB / RMB with CPS", true);
+   private final BooleanSetting showSpace = new BooleanSetting("Space", "Show the space bar row", false);
+   private final BooleanSetting showCps = new BooleanSetting("Show CPS", "Show clicks per second below mouse buttons", true);
+   private final NumberSetting fadeDelay = new NumberSetting("Key Fade Delay", "Pressed-key animation duration in milliseconds", 100.0, 0.0, 500.0, 10.0);
+   private final ColorSetting idleColor = new ColorSetting("Idle Color", "Unpressed key color", -1525805292);
+   private final ColorSetting pressBackground = new ColorSetting("Press Background", "Pressed key fill color", 12896980);
+   private final ColorSetting pressTextColor = new ColorSetting("Press Text Color", "Pressed key label color", -1512206);
+   private float wAnim;
+   private float aAnim;
+   private float sAnim;
+   private float dAnim;
+   private float spaceAnim;
+   private float lmbAnim;
+   private float rmbAnim;
+   private final Map<KeyMapping, Float> hotkeyAnims = new IdentityHashMap<>();
+   private final Map<Integer, Float> keyboardAnims = new HashMap<>();
+   private final List<KeyMapping> hotkeyBound = new ArrayList<>();
+   private final List<String> hotkeyLabels = new ArrayList<>();
+   private long hotkeyCacheNanos;
+   private boolean hotkeyCacheValid;
+   private static final String[][] KEYBOARD_LABELS = new String[][]{
+      {"Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"},
+      {"Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\"},
+      {"Caps", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "Enter"},
+      {"Shift", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Shift"},
+      {"Ctrl", "Win", "Alt", "Space", "Alt", "Fn", "Ctrl"}
+   };
+   private static final int[][] KEYBOARD_CODES = new int[][]{
+      {256, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 259},
+      {258, 81, 87, 69, 82, 84, 89, 85, 73, 79, 80, 91, 93, 92},
+      {280, 65, 83, 68, 70, 71, 72, 74, 75, 76, 59, 39, 257},
+      {340, 90, 88, 67, 86, 66, 78, 77, 44, 46, 47, 344},
+      {341, 343, 342, 32, 346, 347, 345}
+   };
+   private static final float[][] KEYBOARD_WEIGHTS = new float[][]{
+      {1.3F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.7F},
+      {1.6F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.6F},
+      {1.9F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.9F},
+      {2.4F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 2.4F},
+      {1.5F, 1.1F, 1.1F, 6.0F, 1.1F, 1.1F, 1.5F}
+   };
 
-    private final NumberSetting scale = new NumberSetting("HUD Scale", "Size of the widget", 1.0, 0.7, 2.5, 0.1);
-    private final ModeSetting layout =
-            new ModeSetting("Layout", "Choose key cap density", "Grid", java.util.List.of("Grid", "Compact"));
-    /** What the widget shows: the classic WASD block, only bound keys or a full keyboard. */
-    private final ModeSetting mode = new ModeSetting("Mode",
-            "Standard: WASD and mouse; Hotkeys: only keys with a keybind; Keyboard: full layout",
-            "Standard", java.util.List.of("Standard", "Hotkeys", "Keyboard"));
-    private final NumberSetting corners = new NumberSetting("Corners", "Key cap corner radius", 6, 0, 18, 1);
-    private final NumberSetting fontSize = new NumberSetting("Font Size", "Key label size", 1, 0.7, 2, 0.1);
-    private final NumberSetting keyGap = new NumberSetting("Key Gap", "Space between key caps", 3, 0, 10, 1);
-    private final BooleanSetting showMouse = new BooleanSetting("Mouse", "Show LMB / RMB with CPS", true);
-    private final BooleanSetting showSpace = new BooleanSetting("Space", "Show the space bar row", false);
-    private final BooleanSetting showCps = new BooleanSetting("Show CPS", "Show clicks per second below mouse buttons", true);
-    private final NumberSetting fadeDelay = new NumberSetting("Key Fade Delay", "Pressed-key animation duration in milliseconds", 100, 0, 500, 10);
-    private final ColorSetting idleColor = new ColorSetting("Idle Color", "Unpressed key color", 0xA50E0F14);
-    private final ColorSetting pressBackground = new ColorSetting("Press Background", "Pressed key fill color", 0xC4CAD4);
-    private final ColorSetting pressTextColor = new ColorSetting("Press Text Color", "Pressed key label color", 0xFFE8ECF2);
+   public KeystrokesHud() {
+      super("Keystrokes", "WASD and mouse buttons with CPS", 'K');
+      instance = this;
+      this.addSetting(this.scale);
+      this.addSetting(this.mode);
+      this.addSetting(this.layout);
+      this.addSetting(this.corners);
+      this.addSetting(this.fontSize);
+      this.addSetting(this.keyGap);
+      this.addSetting(this.showMouse);
+      this.addSetting(this.showSpace);
+      this.addSetting(this.showCps);
+      this.addSetting(this.fadeDelay);
+      this.addSetting(this.idleColor);
+      this.addSetting(this.pressBackground);
+      this.addSetting(this.pressTextColor);
+      this.addSetting(
+         new ActionSetting("Customize", "Open the HUD layout editor with a live Keystrokes preview", "Open Layout Editor", OctoClient::openOneConfigHudEditor)
+      );
+      this.x = 160.0F;
+      this.y = 92.0F;
+   }
 
-    private float wAnim;
-    private float aAnim;
-    private float sAnim;
-    private float dAnim;
-    private float spaceAnim;
-    private float lmbAnim;
-    private float rmbAnim;
-
-    public KeystrokesHud() {
-        super("Keystrokes", "WASD and mouse buttons with CPS", 'K');
-        instance = this;
-        addSetting(scale);
-        addSetting(mode);
-        addSetting(layout);
-        addSetting(corners);
-        addSetting(fontSize);
-        addSetting(keyGap);
-        addSetting(showMouse);
-        addSetting(showSpace);
-        addSetting(showCps);
-        addSetting(fadeDelay);
-        addSetting(idleColor);
-        addSetting(pressBackground);
-        addSetting(pressTextColor);
-        addSetting(new ActionSetting("Customize", "Open the HUD layout editor with a live Keystrokes preview",
-                "Open Layout Editor", () -> Minecraft.getInstance().setScreenAndShow(new dev.octoclient.ui.EditHudScreen())));
-        this.x = 160;
-        this.y = 92;
-    }
-
-    public static void recordMousePress(int button, int action) {
-        if (action != InputConstants.PRESS || Minecraft.getInstance().player == null
-                || Minecraft.getInstance().gui.screen() != null || instance == null || !instance.isEnabled()) {
-            return;
-        }
-        long pulseNanos = (long) (Math.max(180f, instance.fadeDelay.getFloat()) * 1_000_000L);
-        long until = System.nanoTime() + pulseNanos;
-        if (button == InputConstants.MOUSE_BUTTON_LEFT) {
+   public static void recordMousePress(int button, int action) {
+      if (action == 1 && Minecraft.getInstance().player != null && Minecraft.getInstance().gui.screen() == null && instance != null && instance.isEnabled()) {
+         long pulseNanos = (long)(Math.max(180.0F, instance.fadeDelay.getFloat()) * 1000000.0F);
+         long until = System.nanoTime() + pulseNanos;
+         if (button == 0) {
             leftClickUntilNanos = until;
-        } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+         } else if (button == 1) {
             rightClickUntilNanos = until;
-        }
-    }
+         }
+      }
+   }
 
-    @Override
-    public void render(HudDrawContext ctx, float tickDelta) {
-        Minecraft mc = ctx.mc;
-        LocalPlayer player = mc.player;
-        if (player == null) {
-            return;
-        }
-        String currentMode = mode.getValue();
-        if ("Hotkeys".equals(currentMode)) {
-            renderHotkeys(ctx, mc, tickDelta);
-            return;
-        }
-        if ("Keyboard".equals(currentMode)) {
-            renderKeyboard(ctx, mc, tickDelta);
-            return;
-        }
-        Options options = mc.options;
-        float s = scale.getFloat();
-        boolean compact = layout.getValue().equals("Compact");
-        int key = (int) ((compact ? 14 : 18) * s);
-        int gap = Math.max(0, Math.round(keyGap.getFloat() * s));
-        int pad = Math.max(2, (int) ((compact ? 3 : 5) * s));
-        int radius = Math.max(0, Math.round(corners.getFloat() * s));
-        float animationStep = fadeDelay.getFloat() <= 0 ? 1f
-                : Math.max(0.35f, Math.min(1f, 50f / fadeDelay.getFloat()));
-        float dt = Math.max(tickDelta, 0.05f);
-
-        wAnim = Anim.approach(wAnim, options.keyUp.isDown() ? 1 : 0, animationStep, dt);
-        aAnim = Anim.approach(aAnim, options.keyLeft.isDown() ? 1 : 0, animationStep, dt);
-        sAnim = Anim.approach(sAnim, options.keyDown.isDown() ? 1 : 0, animationStep, dt);
-        dAnim = Anim.approach(dAnim, options.keyRight.isDown() ? 1 : 0, animationStep, dt);
-        spaceAnim = Anim.approach(spaceAnim, options.keyJump.isDown() ? 1 : 0, animationStep, dt);
-        long now = System.nanoTime();
-        boolean leftPressed = mc.mouseHandler.isLeftPressed() || now < leftClickUntilNanos;
-        boolean rightPressed = mc.mouseHandler.isRightPressed() || now < rightClickUntilNanos;
-        lmbAnim = Anim.approach(lmbAnim, leftPressed ? 1 : 0, animationStep, dt);
-        rmbAnim = Anim.approach(rmbAnim, rightPressed ? 1 : 0, animationStep, dt);
-        if (FORCE_PRESSED) {
-            // A capture cannot hold a key, so this pins every cap in its held look.
-            wAnim = aAnim = sAnim = dAnim = spaceAnim = lmbAnim = rmbAnim = 1f;
-        }
-
-        // WASD is two rows (W + ASD), so the key block is 2 keys plus one gap.
-        // The old 3-key height reserved a whole extra row and left a key-sized
-        // hole under the mouse buttons.
-        int width = key * 3 + gap * 2 + pad * 2;
-        int height = key * 2 + gap + pad * 2;
-        if (showSpace.isEnabled()) {
-            height += gap + (int) ((compact ? 5 : 7) * s);
-        }
-        if (showMouse.isEnabled()) {
-            height += gap + (int) ((compact ? 17 : 20) * s);
-        }
-        this.width = width;
-        this.height = height;
-
-        // Frosted sheet behind the keys — same liquid-glass pipeline as the
-        // dashboard, so the widget reads as glass instead of a flat grey plate.
-        int panelR = Math.min(Math.min(width, height) / 2, Math.max(2, radius));
-        drawPanel(ctx, (int) x, (int) y, width, height, panelR,
-                0x8E97C4, 0.94f, 0f, 70);
-
-        float kx = x + pad;
-        float ky = y + pad;
-        // W centered above ASD.
-        drawKey(ctx, kx + key + gap, ky, key, key, "W", wAnim, radius, s, false, null);
-        drawKey(ctx, kx, ky + key + gap, key, key, "A", aAnim, radius, s, false, null);
-        drawKey(ctx, kx + key + gap, ky + key + gap, key, key, "S", sAnim, radius, s, false, null);
-        drawKey(ctx, kx + (key + gap) * 2, ky + key + gap, key, key, "D", dAnim, radius, s, false, null);
-        float rowY = ky + (key + gap) * 2;
-
-        if (showSpace.isEnabled()) {
-            int spaceH = (int) ((compact ? 5 : 7) * s);
-            drawKey(ctx, kx, rowY, width - pad * 2, spaceH, "", spaceAnim, radius, s, false, null);
-            rowY += spaceH + gap;
-        }
-        if (showMouse.isEnabled()) {
-            int mouseH = (int) ((compact ? 17 : 20) * s);
-            int halfW = (width - pad * 2 - gap) / 2;
-            ClickCounter clicks = ClickCounter.get();
-            drawKey(ctx, kx, rowY, halfW, mouseH, "LMB", lmbAnim, radius, s, showCps.isEnabled(),
-                    showCps.isEnabled() ? clicks.getLeftCps() + " CPS" : null);
-            drawKey(ctx, kx + halfW + gap, rowY, halfW, mouseH, "RMB", rmbAnim, radius, s, showCps.isEnabled(),
-                    showCps.isEnabled() ? clicks.getRightCps() + " CPS" : null);
-        }
-    }
-
-    /** Smoothed press state per keybind (Hotkeys mode). */
-    private final java.util.Map<KeyMapping, Float> hotkeyAnims = new java.util.IdentityHashMap<>();
-    /** Smoothed press state per GLFW key code (Keyboard mode). */
-    private final java.util.Map<Integer, Float> keyboardAnims = new java.util.HashMap<>();
-
-    /**
-     * Bound controls and their labels are rebuilt at most once per second: the
-     * key map only changes when the player edits their controls, and the old
-     * path allocated a list, ran a getString() per control and sorted the result
-     * on every frame.
-     */
-    private final java.util.List<KeyMapping> hotkeyBound = new java.util.ArrayList<>();
-    private final java.util.List<String> hotkeyLabels = new java.util.ArrayList<>();
-    private long hotkeyCacheNanos;
-    private boolean hotkeyCacheValid;
-
-    private void rebuildHotkeyCache(Minecraft mc) {
-        hotkeyBound.clear();
-        hotkeyLabels.clear();
-        for (KeyMapping mapping : mc.options.keyMappings) {
-            if (mapping != null && !mapping.isUnbound()) {
-                hotkeyBound.add(mapping);
+   @Override
+   public void render(HudDrawContext ctx, float tickDelta) {
+      Minecraft mc = ctx.mc;
+      LocalPlayer player = mc.player;
+      if (player != null) {
+         String currentMode = this.mode.getValue();
+         if ("Hotkeys".equals(currentMode)) {
+            this.renderHotkeys(ctx, mc, tickDelta);
+         } else if ("Keyboard".equals(currentMode)) {
+            this.renderKeyboard(ctx, mc, tickDelta);
+         } else {
+            Options options = mc.options;
+            float s = this.scale.getFloat();
+            boolean compact = this.layout.getValue().equals("Compact");
+            int key = (int)((float)(compact ? 14 : 18) * s);
+            int gap = Math.max(0, Math.round(this.keyGap.getFloat() * s));
+            int pad = Math.max(2, (int)((float)(compact ? 3 : 5) * s));
+            int radius = 6;
+            float animationStep = this.fadeDelay.getFloat() <= 0.0F ? 1.0F : Math.max(0.35F, Math.min(1.0F, 50.0F / this.fadeDelay.getFloat()));
+            float dt = Math.max(tickDelta, 0.05F);
+            this.wAnim = Anim.approach(this.wAnim, options.keyUp.isDown() ? 1.0F : 0.0F, animationStep, dt);
+            this.aAnim = Anim.approach(this.aAnim, options.keyLeft.isDown() ? 1.0F : 0.0F, animationStep, dt);
+            this.sAnim = Anim.approach(this.sAnim, options.keyDown.isDown() ? 1.0F : 0.0F, animationStep, dt);
+            this.dAnim = Anim.approach(this.dAnim, options.keyRight.isDown() ? 1.0F : 0.0F, animationStep, dt);
+            this.spaceAnim = Anim.approach(this.spaceAnim, options.keyJump.isDown() ? 1.0F : 0.0F, animationStep, dt);
+            long now = System.nanoTime();
+            boolean leftPressed = mc.mouseHandler.isLeftPressed() || now < leftClickUntilNanos;
+            boolean rightPressed = mc.mouseHandler.isRightPressed() || now < rightClickUntilNanos;
+            this.lmbAnim = Anim.approach(this.lmbAnim, leftPressed ? 1.0F : 0.0F, animationStep, dt);
+            this.rmbAnim = Anim.approach(this.rmbAnim, rightPressed ? 1.0F : 0.0F, animationStep, dt);
+            if (FORCE_PRESSED) {
+               this.wAnim = this.aAnim = this.sAnim = this.dAnim = this.spaceAnim = this.lmbAnim = this.rmbAnim = 1.0F;
             }
-        }
-        hotkeyBound.sort(java.util.Comparator.comparing(m -> m.getTranslatedKeyMessage().getString()));
-        for (KeyMapping mapping : hotkeyBound) {
-            hotkeyLabels.add(labelFor(mapping));
-        }
-        hotkeyCacheValid = true;
-        hotkeyCacheNanos = System.nanoTime();
-    }
 
-    /**
-     * Hotkeys mode: every key that actually has a keybind in the game's controls,
-     * in a compact grid. Unbound controls are left out, as requested.
-     */
-    private void renderHotkeys(HudDrawContext ctx, Minecraft mc, float tickDelta) {
-        float s = scale.getFloat();
-        boolean compact = layout.getValue().equals("Compact");
-        int keyH = (int) ((compact ? 14 : 18) * s);
-        int gap = Math.max(0, Math.round(keyGap.getFloat() * s));
-        int pad = Math.max(2, (int) ((compact ? 3 : 5) * s));
-        int radius = Math.max(0, Math.round(corners.getFloat() * s));
-        float step = fadeDelay.getFloat() <= 0 ? 1f
-                : Math.max(0.35f, Math.min(1f, 50f / fadeDelay.getFloat()));
-        float dt = Math.max(tickDelta, 0.05f);
+            int width = key * 3 + gap * 2 + pad * 2;
+            int height = key * 2 + gap + pad * 2;
+            if (this.showSpace.isEnabled()) {
+               height += gap + (int)((float)(compact ? 5 : 7) * s);
+            }
 
-        if (!hotkeyCacheValid || System.nanoTime() - hotkeyCacheNanos > 1_000_000_000L) {
-            rebuildHotkeyCache(mc);
-        }
-        java.util.List<KeyMapping> bound = hotkeyBound;
-        int shown = Math.min(bound.size(), 30);
-        if (shown == 0) {
-            this.width = 0;
-            this.height = 0;
-            return;
-        }
-        int cols = Math.max(1, Math.min(3, (int) Math.ceil(Math.sqrt(shown))));
-        int rows = (shown + cols - 1) / cols;
-        int labelW = 0;
-        for (int i = 0; i < shown; i++) {
-            labelW = Math.max(labelW, ctx.textWidth(hotkeyLabels.get(i)));
-        }
-        int cellW = Math.max((int) (keyH * 1.6f), labelW + pad * 2);
-        int sheetW = cols * cellW + (cols - 1) * gap + pad * 2;
-        int sheetH = rows * keyH + (rows - 1) * gap + pad * 2;
-        this.width = sheetW;
-        this.height = sheetH;
-        drawPanel(ctx, (int) x, (int) y, sheetW, sheetH,
-                Math.min(Math.min(sheetW, sheetH) / 2, Math.max(2, radius)), 0x8E97C4, 0.94f, 0f, 70);
+            if (this.showMouse.isEnabled()) {
+               height += gap + (int)((float)(compact ? 17 : 20) * s);
+            }
 
-        for (int i = 0; i < shown; i++) {
+            this.width = (float)width;
+            this.height = (float)height;
+            int panelR = Math.min(Math.min(width, height) / 2, Math.max(2, radius));
+            this.drawPanel(ctx, (int)this.x, (int)this.y, width, height, panelR, 9344964, 0.94F, 0.0F, 70);
+            float kx = this.x + (float)pad;
+            float ky = this.y + (float)pad;
+            this.drawKey(ctx, kx + (float)key + (float)gap, ky, key, key, "W", this.wAnim, radius, s, false, null);
+            this.drawKey(ctx, kx, ky + (float)key + (float)gap, key, key, "A", this.aAnim, radius, s, false, null);
+            this.drawKey(ctx, kx + (float)key + (float)gap, ky + (float)key + (float)gap, key, key, "S", this.sAnim, radius, s, false, null);
+            this.drawKey(ctx, kx + (float)((key + gap) * 2), ky + (float)key + (float)gap, key, key, "D", this.dAnim, radius, s, false, null);
+            float rowY = ky + (float)((key + gap) * 2);
+            if (this.showSpace.isEnabled()) {
+               int spaceH = (int)((float)(compact ? 5 : 7) * s);
+               this.drawKey(ctx, kx, rowY, width - pad * 2, spaceH, "", this.spaceAnim, radius, s, false, null);
+               rowY += (float)(spaceH + gap);
+            }
+
+            if (this.showMouse.isEnabled()) {
+               int mouseH = (int)((float)(compact ? 17 : 20) * s);
+               int halfW = (width - pad * 2 - gap) / 2;
+               ClickCounter clicks = ClickCounter.get();
+               this.drawKey(
+                  ctx,
+                  kx,
+                  rowY,
+                  halfW,
+                  mouseH,
+                  "LMB",
+                  this.lmbAnim,
+                  radius,
+                  s,
+                  this.showCps.isEnabled(),
+                  this.showCps.isEnabled() ? clicks.getLeftCps() + " CPS" : null
+               );
+               this.drawKey(
+                  ctx,
+                  kx + (float)halfW + (float)gap,
+                  rowY,
+                  halfW,
+                  mouseH,
+                  "RMB",
+                  this.rmbAnim,
+                  radius,
+                  s,
+                  this.showCps.isEnabled(),
+                  this.showCps.isEnabled() ? clicks.getRightCps() + " CPS" : null
+               );
+            }
+         }
+      }
+   }
+
+   private void rebuildHotkeyCache(Minecraft mc) {
+      this.hotkeyBound.clear();
+      this.hotkeyLabels.clear();
+
+      for (KeyMapping mapping : mc.options.keyMappings) {
+         if (mapping != null && !mapping.isUnbound()) {
+            this.hotkeyBound.add(mapping);
+         }
+      }
+
+      this.hotkeyBound.sort(Comparator.comparing(m -> m.getTranslatedKeyMessage().getString()));
+
+      for (KeyMapping mappingx : this.hotkeyBound) {
+         this.hotkeyLabels.add(labelFor(mappingx));
+      }
+
+      this.hotkeyCacheValid = true;
+      this.hotkeyCacheNanos = System.nanoTime();
+   }
+
+   private void renderHotkeys(HudDrawContext ctx, Minecraft mc, float tickDelta) {
+      float s = this.scale.getFloat();
+      boolean compact = this.layout.getValue().equals("Compact");
+      int keyH = (int)((float)(compact ? 14 : 18) * s);
+      int gap = Math.max(0, Math.round(this.keyGap.getFloat() * s));
+      int pad = Math.max(2, (int)((float)(compact ? 3 : 5) * s));
+      int radius = 6;
+      float step = this.fadeDelay.getFloat() <= 0.0F ? 1.0F : Math.max(0.35F, Math.min(1.0F, 50.0F / this.fadeDelay.getFloat()));
+      float dt = Math.max(tickDelta, 0.05F);
+      if (!this.hotkeyCacheValid || System.nanoTime() - this.hotkeyCacheNanos > 1000000000L) {
+         this.rebuildHotkeyCache(mc);
+      }
+
+      List<KeyMapping> bound = this.hotkeyBound;
+      int shown = Math.min(bound.size(), 30);
+      if (shown == 0) {
+         this.width = 0.0F;
+         this.height = 0.0F;
+      } else {
+         int cols = Math.max(1, Math.min(3, (int)Math.ceil(Math.sqrt((double)shown))));
+         int rows = (shown + cols - 1) / cols;
+         int labelW = 0;
+
+         for (int i = 0; i < shown; i++) {
+            labelW = Math.max(labelW, ctx.textWidth(this.hotkeyLabels.get(i)));
+         }
+
+         int cellW = Math.max((int)((float)keyH * 1.6F), labelW + pad * 2);
+         int sheetW = cols * cellW + (cols - 1) * gap + pad * 2;
+         int sheetH = rows * keyH + (rows - 1) * gap + pad * 2;
+         this.width = (float)sheetW;
+         this.height = (float)sheetH;
+         this.drawPanel(ctx, (int)this.x, (int)this.y, sheetW, sheetH, Math.min(Math.min(sheetW, sheetH) / 2, Math.max(2, radius)), 9344964, 0.94F, 0.0F, 70);
+
+         for (int i = 0; i < shown; i++) {
             KeyMapping mapping = bound.get(i);
-            float a = hotkeyAnims.getOrDefault(mapping, 0f);
-            a = Anim.approach(a, mapping.isDown() ? 1f : 0f, step, dt);
-            hotkeyAnims.put(mapping, a);
+            float a = this.hotkeyAnims.getOrDefault(mapping, 0.0F);
+            a = Anim.approach(a, mapping.isDown() ? 1.0F : 0.0F, step, dt);
+            this.hotkeyAnims.put(mapping, a);
             int col = i % cols;
             int row = i / cols;
-            drawKey(ctx, x + pad + col * (cellW + gap), y + pad + row * (keyH + gap),
-                    cellW, keyH, hotkeyLabels.get(i), a, radius, s, false, null);
-        }
-    }
+            this.drawKey(
+               ctx,
+               this.x + (float)pad + (float)(col * (cellW + gap)),
+               this.y + (float)pad + (float)(row * (keyH + gap)),
+               cellW,
+               keyH,
+               this.hotkeyLabels.get(i),
+               a,
+               radius,
+               s,
+               false,
+               null
+            );
+         }
+      }
+   }
 
-    private static String labelFor(KeyMapping mapping) {
-        String label = mapping.getTranslatedKeyMessage().getString();
-        return label.isEmpty() ? "?" : label;
-    }
+   private static String labelFor(KeyMapping mapping) {
+      String label = mapping.getTranslatedKeyMessage().getString();
+      return label.isEmpty() ? "?" : label;
+   }
 
-    // ------------------------------------------------------------------ keyboard
+   private void renderKeyboard(HudDrawContext ctx, Minecraft mc, float tickDelta) {
+      float s = this.scale.getFloat();
+      int keyH = (int)(16.0F * s);
+      int gap = Math.max(1, Math.round(2.0F * s));
+      int pad = Math.max(2, (int)(5.0F * s));
+      int radius = 6;
+      float step = this.fadeDelay.getFloat() <= 0.0F ? 1.0F : Math.max(0.35F, Math.min(1.0F, 50.0F / this.fadeDelay.getFloat()));
+      float dt = Math.max(tickDelta, 0.05F);
+      float unit = Math.max(8.0F, 11.0F * s);
+      float widest = 0.0F;
 
-    private static final String[][] KEYBOARD_LABELS = {
-            {"Esc", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Bksp"},
-            {"Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\"},
-            {"Caps", "A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'", "Enter"},
-            {"Shift", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Shift"},
-            {"Ctrl", "Win", "Alt", "Space", "Alt", "Fn", "Ctrl"}
-    };
+      for (int row = 0; row < KEYBOARD_WEIGHTS.length; row++) {
+         float total = 0.0F;
 
-    private static final int[][] KEYBOARD_CODES = {
-            {InputConstants.KEY_ESCAPE, InputConstants.KEY_1, InputConstants.KEY_2, InputConstants.KEY_3,
-                    InputConstants.KEY_4, InputConstants.KEY_5, InputConstants.KEY_6, InputConstants.KEY_7,
-                    InputConstants.KEY_8, InputConstants.KEY_9, InputConstants.KEY_0, InputConstants.KEY_MINUS,
-                    InputConstants.KEY_EQUALS, InputConstants.KEY_BACKSPACE},
-            {InputConstants.KEY_TAB, InputConstants.KEY_Q, InputConstants.KEY_W, InputConstants.KEY_E,
-                    InputConstants.KEY_R, InputConstants.KEY_T, InputConstants.KEY_Y, InputConstants.KEY_U,
-                    InputConstants.KEY_I, InputConstants.KEY_O, InputConstants.KEY_P,
-                    InputConstants.KEY_LBRACKET, InputConstants.KEY_RBRACKET, InputConstants.KEY_BACKSLASH},
-            {InputConstants.KEY_CAPSLOCK, InputConstants.KEY_A, InputConstants.KEY_S, InputConstants.KEY_D,
-                    InputConstants.KEY_F, InputConstants.KEY_G, InputConstants.KEY_H, InputConstants.KEY_J,
-                    InputConstants.KEY_K, InputConstants.KEY_L, InputConstants.KEY_SEMICOLON,
-                    InputConstants.KEY_APOSTROPHE, InputConstants.KEY_RETURN},
-            {InputConstants.KEY_LSHIFT, InputConstants.KEY_Z, InputConstants.KEY_X, InputConstants.KEY_C,
-                    InputConstants.KEY_V, InputConstants.KEY_B, InputConstants.KEY_N, InputConstants.KEY_M,
-                    InputConstants.KEY_COMMA, InputConstants.KEY_PERIOD, InputConstants.KEY_SLASH,
-                    InputConstants.KEY_RSHIFT},
-            {InputConstants.KEY_LCONTROL, org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SUPER, InputConstants.KEY_LALT,
-                    InputConstants.KEY_SPACE, InputConstants.KEY_RALT, org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SUPER,
-                    InputConstants.KEY_RCONTROL}
-    };
+         for (float weight : KEYBOARD_WEIGHTS[row]) {
+            total += weight;
+         }
 
-    private static final float[][] KEYBOARD_WEIGHTS = {
-            {1.3f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.7f},
-            {1.6f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.6f},
-            {1.9f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.9f},
-            {2.4f, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.4f},
-            {1.5f, 1.1f, 1.1f, 6.0f, 1.1f, 1.1f, 1.5f}
-    };
+         widest = Math.max(widest, total * unit + (float)((KEYBOARD_WEIGHTS[row].length - 1) * gap));
+      }
 
-    /** Full keyboard layout with every pressed key lit up live. */
-    private void renderKeyboard(HudDrawContext ctx, Minecraft mc, float tickDelta) {
-        float s = scale.getFloat();
-        int keyH = (int) (16 * s);
-        int gap = Math.max(1, Math.round(2 * s));
-        int pad = Math.max(2, (int) (5 * s));
-        int radius = Math.max(0, Math.round(Math.min(corners.getFloat(), 5f) * s));
-        float step = fadeDelay.getFloat() <= 0 ? 1f
-                : Math.max(0.35f, Math.min(1f, 50f / fadeDelay.getFloat()));
-        float dt = Math.max(tickDelta, 0.05f);
-        float unit = Math.max(8f, 11f * s);
+      int sheetW = Math.round(widest) + pad * 2;
+      int sheetH = KEYBOARD_CODES.length * keyH + (KEYBOARD_CODES.length - 1) * gap + pad * 2;
+      this.width = (float)sheetW;
+      this.height = (float)sheetH;
+      this.drawPanel(ctx, (int)this.x, (int)this.y, sheetW, sheetH, Math.min(Math.min(sheetW, sheetH) / 2, Math.max(2, radius)), 9344964, 0.94F, 0.0F, 70);
+      long window = mc.getWindow().handle();
 
-        float widest = 0f;
-        for (int row = 0; row < KEYBOARD_WEIGHTS.length; row++) {
-            float total = 0f;
-            for (float weight : KEYBOARD_WEIGHTS[row]) {
-                total += weight;
-            }
-            widest = Math.max(widest, total * unit + (KEYBOARD_WEIGHTS[row].length - 1) * gap);
-        }
-        int sheetW = Math.round(widest) + pad * 2;
-        int sheetH = KEYBOARD_CODES.length * keyH
-                + (KEYBOARD_CODES.length - 1) * gap + pad * 2;
-        this.width = sheetW;
-        this.height = sheetH;
-        drawPanel(ctx, (int) x, (int) y, sheetW, sheetH,
-                Math.min(Math.min(sheetW, sheetH) / 2, Math.max(2, radius)), 0x8E97C4, 0.94f, 0f, 70);
+      for (int row = 0; row < KEYBOARD_CODES.length; row++) {
+         float rowY = this.y + (float)pad + (float)(row * (keyH + gap));
+         float rowW = 0.0F;
 
-        long window = mc.getWindow().handle();
-        for (int row = 0; row < KEYBOARD_CODES.length; row++) {
-            float rowY = y + pad + row * (keyH + gap);
-            float rowW = 0f;
-            for (float weight : KEYBOARD_WEIGHTS[row]) {
-                rowW += weight * unit;
-            }
-            rowW += (KEYBOARD_WEIGHTS[row].length - 1) * gap;
-            float cx = x + pad + (widest - rowW) / 2f;
-            for (int col = 0; col < KEYBOARD_CODES[row].length; col++) {
-                int code = KEYBOARD_CODES[row][col];
-                int kw = Math.round(KEYBOARD_WEIGHTS[row][col] * unit);
-                boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), code);
-                float a = keyboardAnims.getOrDefault(code, 0f);
-                a = Anim.approach(a, down ? 1f : 0f, step, dt);
-                keyboardAnims.put(code, a);
-                drawKey(ctx, cx, rowY, kw, keyH, KEYBOARD_LABELS[row][col], a, radius, s, false, null);
-                cx += kw + gap;
-            }
-        }
-    }
+         for (float weight : KEYBOARD_WEIGHTS[row]) {
+            rowW += weight * unit;
+         }
 
-    private void drawKey(HudDrawContext ctx, float kx, float ky, int kw, int kh, String label,
-                         float pressed, int radius, float s, boolean withCps, String cpsText) {
-        int ix = Math.round(kx);
-        int iy = Math.round(ky + pressed * 1.5f);
-        // Caps glow neutral grey when held — the accent blue made every screen
-        // read like a notification, grey keeps the widget quiet.
-        int glow = pressBackground.getRgb();
-        // The default press fill is a pale grey, so a light press text vanished
-        // into it while a key was held. The label flips to ink on bright fills
-        // and keeps the configured colour everywhere else.
-        int labelColor = readableOn(glow, pressTextColor.getRgb());
-        int r = Math.max(0, Math.min(radius, Math.min(kw, kh) / 2));
+         rowW += (float)((KEYBOARD_WEIGHTS[row].length - 1) * gap);
+         float cx = this.x + (float)pad + (widest - rowW) / 2.0F;
 
-        // Rest: a soft translucent cap with a hairline rim. Pressed: the cap
-        // fills solid grey, sinks a pixel and the rim lights up, so a key press
-        // is unmistakable.
-        int fill = Theme.mix(Theme.withAlpha(idleColor.getRgb(), 165), Theme.withAlpha(glow, 235), pressed);
-        int rim = Theme.mix(Theme.withAlpha(0x9AA3B0, 40), Theme.withAlpha(0xE8ECF2, 235), pressed);
+         for (int col = 0; col < KEYBOARD_CODES[row].length; col++) {
+            int code = KEYBOARD_CODES[row][col];
+            int kw = Math.round(KEYBOARD_WEIGHTS[row][col] * unit);
+            boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), code);
+            float a = this.keyboardAnims.getOrDefault(code, 0.0F);
+            a = Anim.approach(a, down ? 1.0F : 0.0F, step, dt);
+            this.keyboardAnims.put(code, a);
+            this.drawKey(ctx, cx, rowY, kw, keyH, KEYBOARD_LABELS[row][col], a, radius, s, false, null);
+            cx += (float)(kw + gap);
+         }
+      }
+   }
 
-        if (pressed > 0.02f) {
-            // Grey halo that breathes out while the key is held.
-            Draw.shapeF(ctx.gfx, ix - 2, iy - 2, kw + 4, kh + 4, r + 2,
-                    Theme.withAlpha(glow, Math.round(80 * pressed)));
-        }
-        Draw.shapeF(ctx.gfx, ix - 1, iy - 1, kw + 2, kh + 2, r + 1, rim);
-        Draw.shapeF(ctx.gfx, ix, iy, kw, kh, r, fill);
-        // Top-lit sheen along the upper edge.
-        Draw.shapeF(ctx.gfx, ix + 1, iy + 1, kw - 2, Math.max(3, Math.round(kh * 0.35f)),
-                Math.max(0, r - 1), Theme.withAlpha(0xFFFFFF, Math.round(14 + 16 * pressed)));
-
-        if (label.isEmpty()) {
-            return;
-        }
-        // Labels scale with the widget so large keystroke pads don't end up
-        // with tiny letters; both lines are centred on the key itself.
-        float labelScale = Math.max(0.6f, Math.min(2f, s * fontSize.getFloat()));
-        if (withCps) {
-            float blockH = ctx.textHeight() * labelScale + 1 + ctx.textHeight() * Math.max(1f, labelScale * 0.85f);
-            float labelY = ky + (kh - blockH) / 2f;
-            float labelW = ctx.textWidth(label) * labelScale;
-            ctx.drawTextScaled(label, kx + (kw - labelW) / 2f, labelY,
-                    Theme.mix(Theme.TEXT_SECONDARY, labelColor, pressed), labelScale, false);
+   private void drawKey(
+      HudDrawContext ctx, float kx, float ky, int kw, int kh, String label, float pressed, int radius, float s, boolean withCps, String cpsText
+   ) {
+      int ix = Math.round(kx);
+      int iy = Math.round(ky + pressed);
+      int r = Math.max(0, Math.min(radius, Math.min(kw, kh) / 2));
+      int fill = Theme.mix(CAP_IDLE, CAP_PRESSED, pressed);
+      int rim = Theme.mix(CAP_RIM, CAP_RIM_PRESSED, pressed);
+      int ink = Theme.mix(TEXT_IDLE, TEXT_PRESSED, pressed);
+      Draw.shapeF(ctx.gfx, (float)ix, (float)iy, (float)kw, (float)kh, (float)r, fill);
+      Draw.roundedOutline(ctx.gfx, ix, iy, kw, kh, r, rim);
+      if (!label.isEmpty()) {
+                     float labelScale = Math.max(0.6F, Math.min(2.0F, s * this.fontSize.getFloat()));
+         if (withCps) {
+            float blockH = (float)ctx.textHeight() * labelScale + 1.0F + (float)ctx.textHeight() * Math.max(1.0F, labelScale * 0.85F);
+            float labelY = ky + ((float)kh - blockH) / 2.0F;
+            float labelW = (float)ctx.textWidth(label) * labelScale;
+            pxTextScaled(ctx, label, kx + ((float)kw - labelW) / 2.0F, labelY, ink, labelScale);
             if (cpsText != null) {
-                float cpsScale = Math.max(1f, labelScale * 0.85f);
-                float cpsW = ctx.textWidth(cpsText) * cpsScale;
-                ctx.drawTextScaled(cpsText, kx + (kw - cpsW) / 2f,
-                        labelY + ctx.textHeight() * labelScale + 1,
-                        Theme.mix(Theme.TEXT_FAINT, labelColor, pressed * 0.7f), cpsScale, false);
+               float cpsScale = Math.max(1.0F, labelScale * 0.85F);
+               float cpsW = (float)ctx.textWidth(cpsText) * cpsScale;
+               pxTextScaled(
+                  ctx,
+                  cpsText,
+                  kx + ((float)kw - cpsW) / 2.0F,
+                  labelY + (float)ctx.textHeight() * labelScale + 1.0F,
+                  Theme.withAlpha(PX_LABEL, 210),
+                  cpsScale
+               );
             }
-        } else {
-            float labelW = ctx.textWidth(label) * labelScale;
-            float labelY = ky + (kh - ctx.textHeight() * labelScale) / 2f;
-            ctx.drawTextScaled(label, kx + (kw - labelW) / 2f, labelY,
-                    Theme.mix(Theme.TEXT_SECONDARY, labelColor, pressed), labelScale, false);
-        }
-    }
+         } else {
+            float labelW = (float)ctx.textWidth(label) * labelScale;
+            float labelY = ky + ((float)kh - (float)ctx.textHeight() * labelScale) / 2.0F;
+            pxTextScaled(ctx, label, kx + ((float)kw - labelW) / 2.0F, labelY, ink, labelScale);
+         }
+      }
+   }
 
-    /**
-     * Label colour for a pressed key: the configured colour on dark fills, dark
-     * ink when the fill is bright enough to swallow it.
-     */
-    private static int readableOn(int fill, int configured) {
-        int r = (fill >> 16) & 0xFF;
-        int g = (fill >> 8) & 0xFF;
-        int b = fill & 0xFF;
-        if ((0.299 * r + 0.587 * g + 0.114 * b) < 150.0) {
-            return configured;
-        }
-        int configuredLuma = ((configured >> 16) & 0xFF) + ((configured >> 8) & 0xFF) + (configured & 0xFF);
-        return configuredLuma < 330 ? configured : 0xFF14161C;
-    }
 }

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#09090f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="OctoClient Dev">
+  <title>OctoClient Dev – Cosmetics</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div class="aurora" aria-hidden="true">
+    <span class="blob b1"></span>
+    <span class="blob b2"></span>
+    <span class="blob b3"></span>
+    <span class="grid"></span>
+    <span class="stars"></span>
+  </div>
+
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo-wrap">
+          <span class="logo-ring"></span>
+          <img src="/logo.png" alt="OctoClient Logo" class="logo">
+        </div>
+        <div class="brand-text">
+          <h1>OctoClient <span class="dev-badge">DEV</span></h1>
+          <p>Cosmetics Fernsteuerung · Safe</p>
+        </div>
+      </div>
+      <button id="installBtn" class="icon-btn hidden" aria-label="App installieren" title="App installieren">⬇</button>
+      <button id="ignBtn" class="ign-pill" title="Minecraft-IGN ändern"><span class="ign-dot"></span><span id="ignLabel">IGN fehlt</span></button>
+      <span id="statusPill" class="status-pill"><i></i><span id="statusText">Verbinde…</span></span>
+    </header>
+
+    <div id="offline" class="offline hidden">
+      <span class="offline-dot"></span>
+      <div>
+        <strong>Keine Verbindung</strong>
+        <span>Läuft Minecraft mit der Safe-Version? Gleiches WLAN?</span>
+      </div>
+      <button id="retryBtn">Neu versuchen</button>
+    </div>
+
+    <section class="hero glass">
+      <div class="hero-copy">
+        <span class="eyebrow">LIVE LOADOUT</span>
+        <h2><span id="activeCount">0</span> <small>aktiv</small></h2>
+        <p>von <span id="totalCount">0</span> verfügbaren Cosmetics</p>
+        <div class="hero-actions">
+          <button id="allBtn" class="btn primary"><span class="btn-glow"></span><span>✦ Alle an</span></button>
+          <button id="clearBtn" class="btn ghost">Alles aus</button>
+        </div>
+      </div>
+      <div class="ring-wrap" aria-hidden="true">
+        <svg viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ff2d55"/>
+              <stop offset="1" stop-color="#ff8a5c"/>
+            </linearGradient>
+          </defs>
+          <circle class="ring-bg" cx="60" cy="60" r="50"/>
+          <circle id="ringFg" class="ring-fg" cx="60" cy="60" r="50"/>
+        </svg>
+        <div class="ring-center">
+          <img src="/logo.png" alt="">
+        </div>
+      </div>
+    </section>
+
+    <section id="fullCard" class="full-card glass hidden">
+      <div class="full-ico">📦</div>
+      <div class="full-copy">
+        <strong id="fullTitle">Full-Cosmetics Pack</strong>
+        <span id="fullText">Alle Cosmetics aus der Full-Version auf den PC übertragen.</span>
+      </div>
+      <button id="fullBtn" class="btn primary small">Installieren</button>
+    </section>
+
+    <div id="ignWarn" class="ign-warn glass hidden">
+      <span>⚠</span>
+      <div>
+        <strong>Cosmetics nur für <span id="ignWarnTarget"></span></strong>
+        <span id="ignWarnText">Eingeloggter Minecraft-Account: –</span>
+      </div>
+      <button id="ignWarnBtn" class="btn ghost small">Ändern</button>
+    </div>
+
+    <div class="search-row">
+      <div class="search-box glass">
+        <span class="search-ico">⌕</span>
+        <input id="search" type="search" placeholder="Cape, Bandana, Wings suchen…" autocomplete="off" spellcheck="false">
+        <button id="searchClear" class="search-clear hidden" aria-label="Suche löschen">✕</button>
+      </div>
+    </div>
+
+    <nav id="chips" class="chips" aria-label="Kategorien"></nav>
+
+    <div id="loading" class="loading">
+      <div class="skeleton glass"></div>
+      <div class="skeleton glass"></div>
+      <div class="skeleton glass"></div>
+    </div>
+
+    <div id="sections"></div>
+
+    <footer class="footer">
+      <span>OctoClient Dev · lokale Steuerung</span>
+      <span id="hostInfo"></span>
+    </footer>
+  </main>
+
+  <div id="ignModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ignTitle">
+    <div class="modal-card glass">
+      <div class="modal-ico">🎮</div>
+      <h3 id="ignTitle">Welcher Minecraft-Account?</h3>
+      <p>Cosmetics werden nur für diese IGN angewendet. Andere Spieler bekommen nichts.</p>
+      <label class="ign-field" for="ignInput">
+        <span>IGN</span>
+        <input id="ignInput" type="text" placeholder="DeinMinecraftName" maxlength="16" autocomplete="off" spellcheck="false" autocapitalize="off">
+      </label>
+      <div id="ignNote" class="modal-note"></div>
+      <button id="ignSave" class="btn primary wide">Speichern</button>
+      <button id="ignClose" class="btn ghost wide hidden">Abbrechen</button>
+    </div>
+  </div>
+
+  <div id="prevModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="prevName">
+    <div class="modal-card glass prev-card">
+      <button id="prevClose" class="prev-close" aria-label="Vorschau schließen">✕</button>
+      <div class="prev-stage">
+        <span id="prevFallback" class="prev-fallback">✦</span>
+        <img id="prevImg" alt="Cosmetic Vorschau">
+      </div>
+      <div class="prev-meta">
+        <span id="prevType" class="prev-type">COSMETIC</span>
+        <h3 id="prevName"></h3>
+        <p id="prevHint" class="prev-hint"></p>
+      </div>
+      <button id="prevToggle" class="btn primary wide">Aktivieren</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

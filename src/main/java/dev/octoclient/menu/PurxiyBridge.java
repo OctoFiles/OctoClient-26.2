@@ -1,0 +1,122 @@
+package dev.octoclient.menu;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import java.lang.reflect.Method;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+
+/**
+ * Hands the RShift menu over to the real Purxiy menu.
+ *
+ * The original Purxiy mod jar is bundled as a nested mod, so its own
+ * PurxiyMenuScreen, modules, fonts and renderer are available. This bridge
+ * opens that screen when the user selects the Purxiy RShift menu, takes
+ * Purxiy's own RShift key over so both menus do not open at the same time, and
+ * skips Purxiy's first-start welcome screen because OctoClient is the host.
+ */
+public final class PurxiyBridge {
+   private static final String PURXIY = "dev.purxiy.Purxiy";
+   private static final String MENU = "dev.purxiy.gui.menu.PurxiyMenuScreen";
+   private static final String IDENTITY = "dev.purxiy.identity.IdentityFile";
+   private static boolean initialized;
+   private static boolean available;
+   private static Method closeOpen;
+   private static Class<?> menuClass;
+   private static boolean welcomeChecked;
+   private static boolean keyTaken;
+   private static boolean keyFailureLogged;
+
+   private PurxiyBridge() {
+   }
+
+   private static synchronized boolean resolve() {
+      if (initialized) {
+         return available;
+      }
+
+      initialized = true;
+      try {
+         Class.forName(PURXIY);
+         menuClass = Class.forName(MENU);
+         closeOpen = menuClass.getDeclaredMethod("closeOpen");
+         closeOpen.setAccessible(true);
+         available = true;
+      } catch (Throwable failure) {
+         available = false;
+         System.out.println("[OctoClient] Purxiy menu bridge unavailable: " + failure);
+      }
+
+      return available;
+   }
+
+   /** Called on every client tick. Suppresses Purxiy's first-start screen and its own RShift key. */
+   public static void onTick() {
+      if (!resolve()) {
+         return;
+      }
+
+      if (!welcomeChecked) {
+         welcomeChecked = true;
+         try {
+            Class.forName(IDENTITY).getMethod("setWelcomeDone", boolean.class).invoke(null, true);
+         } catch (Throwable failure) {
+            System.out.println("[OctoClient] Could not skip the Purxiy welcome screen: " + failure);
+         }
+      }
+
+      if (!keyTaken) {
+         try {
+            Object key = Class.forName(PURXIY).getMethod("menuKey").invoke(null);
+            if (key instanceof KeyMapping mapping) {
+               mapping.setKey(InputConstants.UNKNOWN);
+               KeyMapping.resetMapping();
+               keyTaken = true;
+               System.out.println("[OctoClient] RShift routing active; the real Purxiy menu opens when 'RShift Menu' is Purxiy");
+            }
+         } catch (Throwable failure) {
+            if (!keyFailureLogged) {
+               keyFailureLogged = true;
+               System.out.println("[OctoClient] Could not take over the Purxiy menu key: " + failure);
+            }
+         }
+      }
+   }
+
+   /** Opens or closes the real Purxiy menu. Returns false when Purxiy is not available. */
+   public static boolean openOrClose(Minecraft client) {
+      return openOrClose(client, false);
+   }
+
+   /** Opens or closes the real Purxiy menu, optionally directly inside the category screen. */
+   public static boolean openOrClose(Minecraft client, boolean startInCategory) {
+      if (!resolve()) {
+         return false;
+      }
+
+      try {
+         Screen current = client.gui.screen();
+         if (current != null && MENU.equals(current.getClass().getName())) {
+            closeOpen.invoke(null);
+            return true;
+         }
+
+         Object screen;
+         if (startInCategory) {
+            try {
+               screen = menuClass.getConstructor(Screen.class, boolean.class).newInstance(current, true);
+            } catch (NoSuchMethodException missingDirectMode) {
+               screen = menuClass.getConstructor(Screen.class).newInstance(current);
+            }
+         } else {
+            screen = menuClass.getConstructor(Screen.class).newInstance(current);
+         }
+
+         client.gui.setScreen((Screen)screen);
+         return true;
+      } catch (Throwable failure) {
+         System.out.println("[OctoClient] Could not open the Purxiy menu: " + failure);
+         return false;
+      }
+   }
+}

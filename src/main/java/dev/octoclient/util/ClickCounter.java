@@ -1,62 +1,59 @@
 package dev.octoclient.util;
 
+import java.util.ArrayDeque;
 import net.minecraft.client.Minecraft;
 
-import java.util.ArrayDeque;
-
-/** Tracks left/right mouse clicks per second (sampled every client frame). */
 public final class ClickCounter {
-    private static final ClickCounter INSTANCE = new ClickCounter();
+   private static final ClickCounter INSTANCE = new ClickCounter();
+   private final ArrayDeque<Long> leftClicks = new ArrayDeque<>();
+   private final ArrayDeque<Long> rightClicks = new ArrayDeque<>();
+   private boolean leftWasDown;
+   private boolean rightWasDown;
 
-    private final ArrayDeque<Long> leftClicks = new ArrayDeque<>();
-    private final ArrayDeque<Long> rightClicks = new ArrayDeque<>();
+   private ClickCounter() {
+   }
 
-    private boolean leftWasDown;
-    private boolean rightWasDown;
+   public static ClickCounter get() {
+      return INSTANCE;
+   }
 
-    private ClickCounter() {
-    }
+   public void sample() {
+      Minecraft mc = Minecraft.getInstance();
+      if (mc.player != null && mc.gui.screen() == null) {
+         long now = System.currentTimeMillis();
+         boolean left = mc.mouseHandler.isLeftPressed();
+         boolean right = mc.mouseHandler.isRightPressed();
+         if (left && !this.leftWasDown) {
+            this.leftClicks.addLast(now);
+         }
 
-    public static ClickCounter get() {
-        return INSTANCE;
-    }
+         if (right && !this.rightWasDown) {
+            this.rightClicks.addLast(now);
+         }
 
-    /** Sampled once per rendered frame while in-game. */
-    public void sample() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gui.screen() != null) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        boolean left = mc.mouseHandler.isLeftPressed();
-        boolean right = mc.mouseHandler.isRightPressed();
-        if (left && !leftWasDown) {
-            leftClicks.addLast(now);
-        }
-        if (right && !rightWasDown) {
-            rightClicks.addLast(now);
-        }
-        leftWasDown = left;
-        rightWasDown = right;
-        prune(now);
-    }
+         this.leftWasDown = left;
+         this.rightWasDown = right;
+         this.prune(now);
+      }
+   }
 
-    private void prune(long now) {
-        while (!leftClicks.isEmpty() && now - leftClicks.peekFirst() > 1000L) {
-            leftClicks.removeFirst();
-        }
-        while (!rightClicks.isEmpty() && now - rightClicks.peekFirst() > 1000L) {
-            rightClicks.removeFirst();
-        }
-    }
+   private void prune(long now) {
+      while (!this.leftClicks.isEmpty() && now - this.leftClicks.peekFirst() > 1000L) {
+         this.leftClicks.removeFirst();
+      }
 
-    public int getLeftCps() {
-        prune(System.currentTimeMillis());
-        return leftClicks.size();
-    }
+      while (!this.rightClicks.isEmpty() && now - this.rightClicks.peekFirst() > 1000L) {
+         this.rightClicks.removeFirst();
+      }
+   }
 
-    public int getRightCps() {
-        prune(System.currentTimeMillis());
-        return rightClicks.size();
-    }
+   public int getLeftCps() {
+      this.prune(System.currentTimeMillis());
+      return this.leftClicks.size();
+   }
+
+   public int getRightCps() {
+      this.prune(System.currentTimeMillis());
+      return this.rightClicks.size();
+   }
 }

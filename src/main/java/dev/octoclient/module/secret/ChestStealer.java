@@ -9,59 +9,49 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 
-/** Moves container contents into the inventory while the container is open. */
 public class ChestStealer extends Module implements Module.Tickable {
-    private final NumberSetting delay = new NumberSetting("delay",
-            "Ticks between two stacks.", 2, 0, 20, 1);
-    private final NumberSetting maxStacks = new NumberSetting("max-stacks",
-            "How many stacks to move per screen.", 27, 1, 64, 1);
-    private final BooleanSetting stopWhenFull = new BooleanSetting("stop-when-full",
-            "Stops when the inventory has no free slot.", true);
+   private final NumberSetting delay = new NumberSetting("delay", "Ticks between two stacks.", 2.0, 0.0, 20.0, 1.0);
+   private final NumberSetting maxStacks = new NumberSetting("max-stacks", "How many stacks to move per screen.", 27.0, 1.0, 64.0, 1.0);
+   private final BooleanSetting stopWhenFull = new BooleanSetting("stop-when-full", "Stops when the inventory has no free slot.", true);
+   private int timer;
+   private int moved;
 
-    private int timer;
-    private int moved;
+   public ChestStealer() {
+      super("ChestStealer", "Empties containers into your inventory.", 'C');
+      this.addSetting(this.delay);
+      this.addSetting(this.maxStacks);
+      this.addSetting(this.stopWhenFull);
+   }
 
-    public ChestStealer() {
-        super("ChestStealer", "Empties containers into your inventory.", 'C');
-        addSetting(delay);
-        addSetting(maxStacks);
-        addSetting(stopWhenFull);
-    }
+   @Override
+   protected void onDisable() {
+      this.timer = 0;
+      this.moved = 0;
+   }
 
-    @Override
-    protected void onDisable() {
-        timer = 0;
-        moved = 0;
-    }
+   @Override
+   public void onTick(Minecraft client) {
+      if (client.player == null || !(client.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
+         this.timer = 0;
+         this.moved = 0;
+      } else if (this.timer > 0) {
+         this.timer--;
+      } else if (this.moved < this.maxStacks.getInt()) {
+         AbstractContainerMenu menu = screen.getMenu();
 
-    @Override
-    public void onTick(Minecraft client) {
-        if (client.player == null || !(client.gui.screen() instanceof AbstractContainerScreen<?> screen)) {
-            timer = 0;
-            moved = 0;
-            return;
-        }
-        if (timer > 0) {
-            timer--;
-            return;
-        }
-        if (moved >= maxStacks.getInt()) {
-            return;
-        }
-        AbstractContainerMenu menu = screen.getMenu();
-        for (int index = 0; index < menu.slots.size(); index++) {
+         for (int index = 0; index < menu.slots.size(); index++) {
             Slot slot = menu.slots.get(index);
-            if (slot.container == client.player.getInventory() || !slot.hasItem()) {
-                continue;
+            if (slot.container != client.player.getInventory() && slot.hasItem()) {
+               if (this.stopWhenFull.isEnabled() && client.player.getInventory().getFreeSlot() < 0) {
+                  return;
+               }
+
+               client.gameMode.handleContainerInput(menu.containerId, index, 0, ContainerInput.QUICK_MOVE, client.player);
+               this.moved++;
+               this.timer = Math.max(0, this.delay.getInt());
+               return;
             }
-            if (stopWhenFull.isEnabled() && client.player.getInventory().getFreeSlot() < 0) {
-                return;
-            }
-            client.gameMode.handleContainerInput(menu.containerId, index, 0,
-                    ContainerInput.QUICK_MOVE, client.player);
-            moved++;
-            timer = Math.max(0, delay.getInt());
-            return;
-        }
-    }
+         }
+      }
+   }
 }

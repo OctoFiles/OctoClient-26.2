@@ -1,50 +1,49 @@
 package dev.octoclient.module.hud;
 
 import dev.octoclient.module.setting.BooleanSetting;
-import dev.octoclient.module.settings.ClientSettings;
-import dev.octoclient.ui.Theme;
 import dev.octoclient.util.Draw;
+import java.util.Locale;
 
-/** JVM heap usage, with an optional bar showing the fill ratio. */
 public class MemoryHud extends HudModule {
-    private final BooleanSetting bar = new BooleanSetting("Bar", "Show usage bar", true);
-    private final BooleanSetting mb = new BooleanSetting("In MB", "Show MB instead of GB", false);
+   private final BooleanSetting bar = new BooleanSetting("Bar", "Show usage bar", true);
+   private final BooleanSetting mb = new BooleanSetting("In MB", "Show MB instead of GB", false);
 
-    public MemoryHud() {
-        super("Memory", "JVM heap usage", 'M');
-        this.x = 4;
-        this.y = 4;
-        addSetting(bar);
-        addSetting(mb);
-    }
+   public MemoryHud() {
+      super("Memory", "JVM heap usage", 'M');
+      this.x = 4.0F;
+      this.y = 4.0F;
+      this.addSetting(this.bar);
+      this.addSetting(this.mb);
+   }
 
-    @Override
-    public void render(HudDrawContext ctx, float tickDelta) {
-        Runtime rt = Runtime.getRuntime();
-        long used = rt.totalMemory() - rt.freeMemory();
-        long max = rt.maxMemory();
-
-        String label = mb.isEnabled()
-                ? String.format(java.util.Locale.ROOT, "%d / %d MB", used >> 20, max >> 20)
-                : String.format(java.util.Locale.ROOT, "%.1f / %.1f GB", used / 1073741824.0, max / 1073741824.0);
-        String text = "MEM " + label;
-
-        int w = ctx.textWidth(text);
-        int h = ctx.textHeight() + (bar.isEnabled() ? 5 : 0);
-
-        drawPanel(ctx, (int) x - 4, (int) y - 3, w + 8, h + 6, cornerRadiusPx(), 0x8E97C4, 0.94f, 0f, 70);
-        ctx.drawText(text, x, y, Theme.TEXT_SECONDARY, false);
-
-        if (bar.isEnabled()) {
-            float ratio = max <= 0 ? 0f : (float) used / max;
-            int barY = (int) y + ctx.textHeight() + 1;
-            ctx.fill(x, barY, x + w, barY + 2, Theme.withAlpha(0xFFFFFF, 40));
-            int fill = Math.round(w * Math.min(1f, ratio));
-            ctx.fill(x, barY, x + fill, barY + 2,
-                    ratio > 0.85f ? 0xFFFF6B6B : ClientSettings.accentRgb());
-        }
-
-        width = w + 6;
-        height = h + 4;
-    }
+   @Override
+   public void render(HudDrawContext ctx, float tickDelta) {
+      Runtime rt = Runtime.getRuntime();
+      long used = rt.totalMemory() - rt.freeMemory();
+      long max = rt.maxMemory();
+      float ratio = max <= 0L ? 0.0F : (float)used / (float)max;
+      String value = Math.round(ratio * 100.0F) + "%";
+      String label = this.mb.isEnabled()
+         ? String.format(Locale.ROOT, "%d / %d MB", used >> 20, max >> 20)
+         : String.format(Locale.ROOT, "%.1f / %.1f GB", (double)used / 1.073741824E9, (double)max / 1.073741824E9);
+      float extra = this.bar.isEnabled() ? 26.0F : 0.0F;
+      float w = this.pxStatWidth(ctx, value, label, extra);
+      int ix = (int)this.x;
+      int iy = (int)this.y;
+      this.width = w;
+      this.height = 20.0F;
+      this.pxPanel(ctx, ix, iy, (int)Math.ceil(w), 20);
+      pxIcon(ctx, "chip", this.x + 12.0F, this.y + 10.0F, 10.0F, this.color());
+      pxText(ctx, value, this.x + 22.0F, this.y + 5.5F, PX_TEXT);
+      float labelX = this.x + 22.0F + (float)ctx.textWidth(value) + 3.5F;
+      pxTextScaled(ctx, label, labelX, this.y + 6.8F, PX_LABEL, 0.85F);
+      if (this.bar.isEnabled()) {
+         float bx = labelX + (float)ctx.textWidth(label) + 7.0F;
+         float bw = 26.0F;
+         float bh = 3.5F;
+         float by = this.y + 10.0F - bh / 2.0F;
+         Draw.shapeF(ctx.gfx, bx, by, bw, bh, bh / 2.0F, 654311423);
+         Draw.shapeF(ctx.gfx, bx, by, Math.max(bh, bw * Math.min(1.0F, ratio)), bh, bh / 2.0F, ratio > 0.85F ? PX_PINK : PX_VIOLET);
+      }
+   }
 }

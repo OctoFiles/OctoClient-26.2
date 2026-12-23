@@ -7,54 +7,47 @@ import dev.octoclient.module.setting.NumberSetting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 
-/** Cranks gamma up for cave/night visibility. */
 public class Fullbright extends Module implements Module.Tickable {
-    private final NumberSetting brightness = new NumberSetting("Brightness", "Gamma multiplier", 15.0, 1.0, 30.0, 0.5);
+   private final NumberSetting brightness = new NumberSetting("Brightness", "Gamma multiplier", 15.0, 1.0, 30.0, 0.5);
+   private double previousGamma = 0.5;
+   private boolean capturedGamma;
 
-    private double previousGamma = 0.5;
-    private boolean capturedGamma;
+   public Fullbright() {
+      super("Fullbright", "See in the dark", ModuleCategory.SECRET, 'B');
+      this.addSetting(this.brightness);
+   }
 
-    public Fullbright() {
-        super("Fullbright", "See in the dark", ModuleCategory.RENDER, 'B');
-        addSetting(brightness);
-    }
+   @Override
+   protected void onEnable() {
+      this.capturedGamma = false;
+   }
 
-    @Override
-    protected void onEnable() {
-        capturedGamma = false;
-    }
+   @Override
+   protected void onDisable() {
+      if (this.capturedGamma) {
+         applyGamma(this.previousGamma);
+         this.capturedGamma = false;
+      }
+   }
 
-    @Override
-    protected void onDisable() {
-        if (capturedGamma) {
-            applyGamma(previousGamma);
-            capturedGamma = false;
-        }
-    }
+   @Override
+   public void onTick(Minecraft client) {
+      if (!this.capturedGamma) {
+         this.previousGamma = client.options.gamma().get();
+         this.capturedGamma = true;
+      }
 
-    @Override
-    public void onTick(Minecraft client) {
-        if (!capturedGamma) {
-            previousGamma = client.options.gamma().get();
-            capturedGamma = true;
-        }
-        applyGamma(brightness.getSnapped());
-    }
+      applyGamma(this.brightness.getSnapped());
+   }
 
-    public void onGammaChanged() {
-        if (isEnabled()) {
-            applyGamma(brightness.getSnapped());
-        }
-    }
+   public void onGammaChanged() {
+      if (this.isEnabled()) {
+         applyGamma(this.brightness.getSnapped());
+      }
+   }
 
-    /**
-     * The vanilla gamma option only accepts slider values (-1.5..1.5) and
-     * silently drops anything else. Write the field directly so large
-     * multipliers actually take effect.
-     */
-    @SuppressWarnings("unchecked")
-    private static void applyGamma(double gamma) {
-        OptionInstance<Double> gammaOption = Minecraft.getInstance().options.gamma();
-        ((OptionInstanceAccessor<Double>) (Object) gammaOption).octoclient$forceValue(gamma);
-    }
+   private static void applyGamma(double gamma) {
+      OptionInstance<Double> gammaOption = Minecraft.getInstance().options.gamma();
+      ((OptionInstanceAccessor)(Object)gammaOption).octoclient$forceValue(gamma);
+   }
 }

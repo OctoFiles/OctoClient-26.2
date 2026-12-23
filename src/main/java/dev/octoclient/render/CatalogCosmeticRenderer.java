@@ -1,2119 +1,2364 @@
 package dev.octoclient.render;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.PoseStack.Pose;
+import dev.octoclient.config.ExternalCosmetics;
 import dev.octoclient.module.cosmetics.CosmeticCatalog;
+import dev.octoclient.module.cosmetics.CosmeticHeight;
+import dev.octoclient.module.cosmetics.CatalogCosmetic;
 import dev.octoclient.module.cosmetics.PetRotation;
 import dev.octoclient.module.hud.ShieldStatusHud;
 import dev.octoclient.network.CapeSettings;
 import dev.octoclient.network.CapeSyncClient;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
-import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
-/**
- * Loads and renders catalog OBJ and MD5 meshes in the player's local model space.
- *
- * <p>Catalog capes, wings and bandanas use three different source formats, so
- * each gets its own placement path:</p>
- * <ul>
- *   <li>Model-less capes are a procedural cloth strip that uses the standard
- *       44x46 cape atlas (outer face on the left half, inner face on the
- *       right half).</li>
- *   <li>MD5 capes are skinned to {@code dynamic.md5anim}, which is the same
- *       cloth animation Wavey Capes plays. The MD5 mesh is authored with the
- *       attachment edge on +Z and the cloth hanging down -Z, so it is rotated
- *       into the player's +Y-down/+Z-back space and blended with its rest
- *       pose (a little when idle, fully while moving).</li>
- *   <li>Wings are one-sided half-meshes. The authored half is drawn once and
- *       mirrored across X so the pair is visible from both sides.</li>
- *   <li>Bandanas are authored Y-up with the face toward +Z, so they are
- *       rotated 180 degrees about X (Y and Z flipped) and centred from their
- *       own bounds. Both the old bandana and the v2 wrap then put the band on
- *       the upper head with the knot at the back.</li>
- * </ul>
- */
 final class CatalogCosmeticRenderer {
-    private static final String RESOURCE_ROOT = "/assets/octoclient/textures/cosmetics/";
-    private static final Pattern JOINTS_BLOCK = Pattern.compile("(?s)\\bjoints\\s*\\{(.*?)\\}");
-    private static final Pattern MESH_BLOCK = Pattern.compile("(?s)\\bmesh\\s*\\{(.*?)\\n\\s*\\}");
-    private static final Pattern JOINT_LINE = Pattern.compile(
-            "\"([^\"]+)\"\\s+(-?\\d+)\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)"
-                    + "\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)");
-    private static final Pattern VERT_LINE = Pattern.compile(
-            "vert\\s+(\\d+)\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)\\s+(\\d+)\\s+(\\d+)");
-    private static final Pattern TRI_LINE = Pattern.compile("tri\\s+\\d+\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)");
-    private static final Pattern WEIGHT_LINE = Pattern.compile(
-            "weight\\s+(\\d+)\\s+(\\d+)\\s+([-+\\d.eE]+)\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)");
-    private static final Pattern HIERARCHY_BLOCK = Pattern.compile("(?s)\\bhierarchy\\s*\\{(.*?)\\}");
-    private static final Pattern HIERARCHY_LINE = Pattern.compile("\"([^\"]+)\"\\s+(-?\\d+)\\s+(\\d+)\\s+(\\d+)");
-    private static final Pattern BASEFRAME_BLOCK = Pattern.compile("(?s)\\bbaseframe\\s*\\{(.*?)\\}");
-    private static final Pattern BASEFRAME_LINE = Pattern.compile(
-            "\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)"
-                    + "\\s*\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)");
-    private static final Pattern FRAME_BLOCK = Pattern.compile("(?s)\\bframe\\s+\\d+\\s*\\{(.*?)\\}");
-    private static final Pattern FRAME_RATE = Pattern.compile("\\bframeRate\\s+(\\d+)");
-    private static final Pattern NUM_FRAMES = Pattern.compile("\\bnumFrames\\s+(\\d+)");
+   private static final String RESOURCE_ROOT = "/assets/octoclient/textures/cosmetics/";
+   private static final Identifier WHITE_TEXTURE = Identifier.fromNamespaceAndPath("octoclient", "textures/misc/white.png");
+   private static final Pattern JOINTS_BLOCK = Pattern.compile("(?s)\\bjoints\\s*\\{(.*?)\\}");
+   private static final Pattern MESH_BLOCK = Pattern.compile("(?s)\\bmesh\\s*\\{(.*?)\\n\\s*\\}");
+   private static final Pattern JOINT_LINE = Pattern.compile(
+      "\"([^\"]+)\"\\s+(-?\\d+)\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)"
+   );
+   private static final Pattern VERT_LINE = Pattern.compile("vert\\s+(\\d+)\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)\\s+(\\d+)\\s+(\\d+)");
+   private static final Pattern TRI_LINE = Pattern.compile("tri\\s+\\d+\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)");
+   private static final Pattern WEIGHT_LINE = Pattern.compile(
+      "weight\\s+(\\d+)\\s+(\\d+)\\s+([-+\\d.eE]+)\\s+\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)"
+   );
+   private static final Pattern HIERARCHY_BLOCK = Pattern.compile("(?s)\\bhierarchy\\s*\\{(.*?)\\}");
+   private static final Pattern HIERARCHY_LINE = Pattern.compile("\"([^\"]+)\"\\s+(-?\\d+)\\s+(\\d+)\\s+(\\d+)");
+   private static final Pattern BASEFRAME_BLOCK = Pattern.compile("(?s)\\bbaseframe\\s*\\{(.*?)\\}");
+   private static final Pattern BASEFRAME_LINE = Pattern.compile(
+      "\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)\\s*\\(\\s*([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s+([-+\\d.eE]+)\\s*\\)"
+   );
+   private static final Pattern FRAME_BLOCK = Pattern.compile("(?s)\\bframe\\s+\\d+\\s*\\{(.*?)\\}");
+   private static final Pattern FRAME_RATE = Pattern.compile("\\bframeRate\\s+(\\d+)");
+   private static final Pattern NUM_FRAMES = Pattern.compile("\\bnumFrames\\s+(\\d+)");
+   private static final float BANDANA_TOP_Y = -0.484375F;
+   private static final float BANDANA_BAND_RADIUS = 5.3F;
+   private static final float BANDANA_BAND_MIN_Y = 0.0F;
+   private static final float WING_OFFSET_Y = 0.11875F;
+   private static final float WING_FALLBACK_DROP = 0.09375F;
+   private static final float WICHTIGER_WING_DROP = 0.25F;
+   private static final float DEMON_HELMET_LIFT = 0.25F;
+   private static final float DEMON_HORNS_LIFT = 0.125F;
+   private static final float EYE_LINE_Y = -0.25F;
+   private static final float WING_OFFSET_Z = 0.18125F;
+   private static final float WING_SPREAD = -1.0F;
+   private static final float CAPE_IDLE_BLEND = 0.55F;
+   private static final float CAPE_IDLE_SPEED = 9.0F;
+   private static final float CAPE_MOVING_SPEED = 24.0F;
+   private static final float WING_IDLE_SPEED = 6.5F;
+   private static final float WING_MOVING_SPEED = 14.0F;
+   private static final float WING_FLUTTER_RATE = 100.0F;
+   private static final float WING_INNER_PHASE = -50.0F;
+   private static final float WING_OUTER_PHASE = -100.0F;
+   private static final float WING_HARMONIC_PHASE = -0.25F;
+   private static final float WING_INNER_SWING = 12.0F;
+   private static final float WING_INNER_HARMONIC = 5.0F;
+   private static final float WING_OUTER_SWING = 8.0F;
+   private static final float WING_OUTER_HARMONIC = 0.2F;
+   private static final float WING_INNER_SPLIT = 0.4F;
+   private static final float WING_BASE_SWEEP = 40.0F;
+   private static final int CAPE_ROWS = 16;
+   private static final float CAPE_OUTER_U0 = 0.0F;
+   private static final float CAPE_OUTER_U1 = 0.5F;
+   private static final float CAPE_INNER_U0 = 0.5F;
+   private static final float CAPE_INNER_U1 = 1.0F;
+   private static final float CAPE_V0 = 0.0F;
+   private static final float CAPE_V1 = 0.73913044F;
+   private static final float FIRST_PERSON_SHIELD_WIDTH = 14.0F;
+   private static final float FIRST_PERSON_SHIELD_HEIGHT = 22.0F;
+   private static final boolean DEBUG_SHIELDS = Boolean.getBoolean("octoclient.debugShields");
+   private static final byte[] PNG_SIGNATURE = new byte[]{-119, 80, 78, 71, 13, 10, 26, 10};
+   private static final CatalogCosmeticRenderer.CapeUv ANIMATED_GIF_UV = new CatalogCosmeticRenderer.CapeUv(0.06F, 0.49F, 0.06F, 0.49F, 0.08F, 0.96F);
+   private static final Map<String, CatalogCosmeticRenderer.Mesh> MESHES = new java.util.concurrent.ConcurrentHashMap<>();
+   private static final Map<String, CatalogCosmeticRenderer.CapeUv> CAPE_UVS = new java.util.concurrent.ConcurrentHashMap<>();
+   private static final Set<String> WARNED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+   private static final Map<String, Float> BODY_TOP_TARGET = Map.of(
+      "BACK", -0.12F, "TAIL", 0.08875F, "SWORD", -0.12F, "ARM_BAND", -0.19F, "NECK", -0.63F, "BELT", 0.12F, "PET", -0.38F
+   );
+   private static final float ANCHOR_SLACK = 0.35F;
+   private static final float PET_FOOTPRINT_PX = 9.0F;
+   private static final float PET_SIDE_PX = -13.0F;
+   private static final float PET_LIFT_PX = 1.0F;
+   private static final float PET_DEPTH_PX = -2.0F;
+   private static final Map<String, List<CatalogCosmeticRenderer.Triangle>> PET_TRIANGLES =
+      new LinkedHashMap<>(16, 0.75F, true) {
+         @Override
+         protected boolean removeEldestEntry(Map.Entry<String, List<CatalogCosmeticRenderer.Triangle>> eldest) {
+            return this.size() > 256;
+         }
+      };
 
-    /**
-     * Head-local Y of a bandana's top edge. The head spans -8..0 px (up is
-     * negative) and the eyes sit around -6..-5 px. The band is 1.52 px tall, so
-     * -7.75 puts it just under the crown and clears the eyes: the old -5.25
-     * value dropped its lower edge to about -3.7, right across the face.
-     * Both OBJ bandana models have the band at their top and the knot/tails
-     * below, so aligning the top edge keeps them consistent.
-     */
-    private static final float BANDANA_TOP_Y = -7.75f / 16f;
-    /**
-     * Radius the bandana band has to reach, in head pixels. The band is
-     * authored just outside the 8 px skull (4.0 px) but inside the skin's
-     * 9 px outer (hat/hair) layer, which ends at 4.5 px, and a worn armor
-     * helmet reaches 5.0 px - both swallowed the band completely. Pushing the
-     * band past 5.0 px keeps it visible under either, while the band's inner
-     * face (3.375 px authored) still ends up right on the skull instead of
-     * floating away from it.
-     */
-    private static final float BANDANA_BAND_RADIUS = 5.3f;
-    /**
-     * The band is the top of the bandana mesh; the knot and tails hang below.
-     * Inflating the whole mesh keeps the two parts joined, and 0.9 px of extra
-     * depth on the tails is invisible behind the head.
-     */
-    private static final float BANDANA_BAND_MIN_Y = 0f;
-    /**
-     * Wings hang just below the neck instead of mid-back. Player space is
-     * Y-down, so the drop is positive; the pair was raised once more (2.7 to
-     * 1.9 px) so the roots sit on the shoulder blades and the sheets rise above
-     * the shoulders like the in-game wings instead of ending level with them.
-     */
-    private static final float WING_OFFSET_Y = 1.9f / 16f;
-    /** Shared downward nudge applied to wings without a model (fallback panels). */
-    private static final float WING_FALLBACK_DROP = 1.5f / 16f;
-    /**
-     * The Wichtiger wing sheets are much taller than the other catalog wings.
-     * Their top edge reached the head pivot and visibly cut into the skull, so
-     * this pair gets an extra drop while all other wings keep their fit.
-     */
-    private static final float WICHTIGER_WING_DROP = 4f / 16f;
-    /**
-     * Demon head meshes start almost at the head pivot. Lift the helmet and
-     * horns so their lower rim sits on top of the skull instead of poking into
-     * it; crowns and smaller hats keep the shared fit.
-     */
-    private static final float DEMON_HELMET_LIFT = 4f / 16f;
-    private static final float DEMON_HORNS_LIFT = 2f / 16f;
-    /**
-     * On the body side of the cape sheet (4.2 px), so the cloth covers the wing
-     * roots and only the spread beyond the cape's width reads from behind.
-     */
-    private static final float WING_OFFSET_Z = 2.9f / 16f;
-    /**
-     * Lateral shift between each wing root and the spine, in model pixels.
-     * This is applied after the authored vertices are converted, so it lives in
-     * the same unit as the meshes (px), not blocks; the old 1.1/16 value was
-     * 0.07 px and did nothing at all. A negative pull draws the two halves one
-     * pixel closer to the spine, which closes the gap down the middle of the
-     * back that made the pair read as two separate sheets.
-     */
-    private static final float WING_SPREAD = -1f;
-    /**
-     * Rest-pose blend for MD5 capes: the cloth keeps a visible sway while the
-     * player stands still, and follows the animation fully while moving.
-     */
-    private static final float CAPE_IDLE_BLEND = 0.55f;
-    /**
-     * MD5 clips are authored at 24 fps (wings: 24-30 fps). {@code speed} is a
-     * playback rate in frames per second, so these must be in the same range as
-     * the source frame rate; values around 1 frame per second froze the cloth.
-     */
-    private static final float CAPE_IDLE_SPEED = 9f;
-    private static final float CAPE_MOVING_SPEED = 24f;
-    private static final float WING_IDLE_SPEED = 6.5f;
-    private static final float WING_MOVING_SPEED = 14f;
-    /**
-     * Catalog wings replay the idle clip of the Black Dark Wings pack
-     * ({@code wings/dark_wings/variants/black_dark_wings/black_dark_wings.animation.json},
-     * {@code nrc.idle}). That clip drives two chained bones around the vertical
-     * axis at {@code query.anim_time * 100} and adds a small second harmonic
-     * 0.25 degrees out of phase. Molang trigonometry works in degrees, exactly
-     * like {@link WingModelRenderer}'s evaluator, so the 100 is 100 degrees per
-     * second (~0.28 Hz), not radians: reading it as rad/s ran the flutter 57
-     * times too fast and turned it into a stroboscopic jitter that never read
-     * as a wing coming back to its rest pose. Their rest-pose offsets (-40/+40)
-     * are applied as {@link #WING_BASE_SWEEP}: without them the catalog sheets
-     * sit flat against the spine and the flutter swings them forward through
-     * the torso.
-     * <p>
-     * The reference clip lets the outer bone do nearly all of the work
-     * (18.4 degrees peak to peak inside, 34.4 outside). On the tall BastiGHG
-     * sheets the outer edge is also the top of the wing, so that read as "only
-     * the top swings". The base yaw now covers the whole sheet and the outer
-     * bend only adds a gentle whip at the tip, so every part of the wing moves
-     * together. The same flutter is applied to OBJ and MD5 catalog wings.
-     */
-    private static final float WING_FLUTTER_RATE = 100f;
-    private static final float WING_INNER_PHASE = -50f;
-    private static final float WING_OUTER_PHASE = -100f;
-    private static final float WING_HARMONIC_PHASE = -0.25f;
-    private static final float WING_INNER_SWING = 12f;
-    private static final float WING_INNER_HARMONIC = 5f;
-    private static final float WING_OUTER_SWING = 8f;
-    private static final float WING_OUTER_HARMONIC = 0.2f;
-    /** Span fraction where the whole-sheet yaw starts bending towards the tip. */
-    private static final float WING_INNER_SPLIT = 0.4f;
-    /**
-     * Rest-pose yaw of the reference clip's inner bone (-40 on the left half,
-     * +40 on the right). Applied uniformly around the spine hinge so every
-     * catalog half sits angled back like the Black Dark Wings and the flutter
-     * oscillates around that sweep instead of swinging through the player.
-     */
-    private static final float WING_BASE_SWEEP = 40f;
-    private static final int CAPE_ROWS = 16;
-    /**
-     * Standard cape atlas: 44x46 template. The outer face is the left cell
-     * (u 0..22, v 0..34), the inner face the right cell (u 22..44, v 0..34),
-     * and the straps live in the bottom strip (v 34..46). The cells are sampled
-     * edge to edge so the design is neither clipped nor shifted.
-     */
-    private static final float CAPE_OUTER_U0 = 0f;
-    private static final float CAPE_OUTER_U1 = 22f / 44f;
-    private static final float CAPE_INNER_U0 = 22f / 44f;
-    private static final float CAPE_INNER_U1 = 1f;
-    private static final float CAPE_V0 = 0f;
-    private static final float CAPE_V1 = 34f / 46f;
-    /** First-person shield footprint in model pixels, matching the vanilla plate closely. */
-    private static final float FIRST_PERSON_SHIELD_WIDTH = 14f;
-    private static final float FIRST_PERSON_SHIELD_HEIGHT = 22f;
-    /** Dev-only: log submitted first-person shield geometry and its camera transform. */
-    private static final boolean DEBUG_SHIELDS = Boolean.getBoolean("octoclient.debugShields");
-    private static final byte[] PNG_SIGNATURE =
-            {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
-    private static final Map<String, Mesh> MESHES = new HashMap<>();
-    private static final Map<String, CapeUv> CAPE_UVS = new HashMap<>();
-    private static final Set<String> WARNED = new HashSet<>();
+   private CatalogCosmeticRenderer() {
+   }
 
-    private CatalogCosmeticRenderer() {
-    }
+   static void render(CosmeticCatalog.Entry entry, PlayerModel playerModel, PoseStack pose, SubmitNodeCollector collector, int light, AvatarRenderState state) {
+      float height = CosmeticLayers.isLocalPlayer(state) ? CosmeticHeight.catalog(entry.id()) / 16.0F : 0.0F;
+      if (height == 0.0F) {
+         renderEntry(entry, playerModel, pose, collector, light, state);
+      } else {
+         pose.pushPose();
+         pose.translate(0.0F, height, 0.0F);
 
-    static void render(CosmeticCatalog.Entry entry, PlayerModel playerModel, PoseStack pose,
-                       SubmitNodeCollector collector, int light, AvatarRenderState state) {
-        // Every catalog type - capes and wings as well - honours the item's own
-        // Height Offset row, so each cosmetic can be moved individually.
-        float height = dev.octoclient.module.cosmetics.CosmeticHeight.catalog(entry.id()) / 16f;
-        if (height == 0f) {
+         try {
             renderEntry(entry, playerModel, pose, collector, light, state);
-            return;
-        }
-        pose.pushPose();
-        pose.translate(0f, height, 0f);
-        try {
-            renderEntry(entry, playerModel, pose, collector, light, state);
-        } finally {
+         } finally {
             pose.popPose();
-        }
-    }
+         }
+      }
+   }
 
-    /** One-line description of the geometry a catalogue item would draw. */
-    static String describe(CosmeticCatalog.Entry entry) {
-        try {
-            Mesh mesh = meshFor(entry);
-            return mesh == null ? "fallback-plane, tex " + entry.texture()
-                    : (mesh.animated() ? "md5 " : "obj ") + mesh.frameZero().size() + " triangles";
-        } catch (RuntimeException exception) {
-            return "mesh failed: " + exception;
-        }
-    }
+   static String describe(CosmeticCatalog.Entry entry) {
+      try {
+         CatalogCosmeticRenderer.Mesh mesh = meshFor(entry);
+         return mesh == null ? "fallback-plane, tex " + entry.texture() : (mesh.animated() ? "md5 " : "obj ") + mesh.frameZero().size() + " triangles";
+      } catch (RuntimeException var2) {
+         return "mesh failed: " + var2;
+      }
+   }
 
-    private static void renderEntry(CosmeticCatalog.Entry entry, PlayerModel playerModel, PoseStack pose,
-                                    SubmitNodeCollector collector, int light, AvatarRenderState state) {
-        Identifier texture = entry.texture();
-        Mesh mesh = meshFor(entry);
-        switch (entry.type()) {
-            case "CAPE" -> {
-                if (mesh != null && mesh.animated()) {
-                    renderMd5Cape(entry, mesh, playerModel, pose, collector, light, texture, state);
-                } else {
-                    renderWaveyCape(entry, playerModel, pose, collector, light, texture, state);
-                }
+   private static void renderEntry(
+      CosmeticCatalog.Entry entry, PlayerModel playerModel, PoseStack pose, SubmitNodeCollector collector, int light, AvatarRenderState state
+   ) {
+      Identifier texture = entry.texture();
+      CatalogCosmeticRenderer.Mesh mesh = meshFor(entry);
+      String var8 = entry.type();
+      switch (var8) {
+         case "CAPE":
+            if (mesh != null && mesh.animated()) {
+               renderMd5Cape(entry, mesh, playerModel, pose, collector, light, texture, state);
+            } else {
+               renderWaveyCape(entry, playerModel, pose, collector, light, texture, state);
             }
-            case "WINGS" -> {
-                if (DevCapture.hideWings()) {
-                    return;
-                }
-                if (mesh != null) {
-                    renderWings(entry, mesh, playerModel, pose, collector, light, texture, state);
-                } else {
-                    renderFallback(entry, playerModel, pose, collector, light, texture, state);
-                }
+            break;
+         case "WINGS":
+            if (DevCapture.hideWings()) {
+               return;
             }
-            case "BOOTS" -> {
-                if (mesh == null) {
-                    renderFallback(entry, playerModel, pose, collector, light, texture, state);
-                    return;
-                }
-                renderMesh(entry, mesh, playerModel.rightLeg, pose, collector, light, texture, state);
-                renderMesh(entry, mesh, playerModel.leftLeg, pose, collector, light, texture, state);
-            }
-            case "SHIELD" -> {
-                // Draw the catalog shield directly on the arm in third person, so it
-                // sits on the forearm and follows arm animation. Always show the
-                // equipped shield cosmetic, even without a held shield item.
-                if (mesh == null) {
-                    return;
-                }
-                boolean left = true;
-                Entity entity = Minecraft.getInstance().level == null ? null
-                        : Minecraft.getInstance().level.getEntity(state.id);
-                if (entity instanceof Player player) {
-                    boolean off = player.getOffhandItem().is(Items.SHIELD);
-                    boolean main = player.getMainHandItem().is(Items.SHIELD);
-                    if (main && !off) {
-                        left = false;
-                    }
-                }
-                ModelPart arm = left ? playerModel.leftArm : playerModel.rightArm;
-                renderShieldOnArm(entry, mesh, arm, pose, collector, light, texture, left);
-            }
-            case "PET", "PLAYER_PET" -> {
-                // Companion pets are MD5 meshes in Doom 3 coordinates with no
-                // authored placement, so they need their own path: through the
-                // OBJ path they were drawn lying on their back, far too small
-                // and at the body pivot, which read as "invisible".
-                if (mesh == null) {
-                    renderFallback(entry, playerModel, pose, collector, light, texture, state);
-                } else {
-                    renderPet(entry, mesh, playerModel, pose, collector, light, texture);
-                }
-            }
-            default -> {
-                if (mesh == null) {
-                    renderFallback(entry, playerModel, pose, collector, light, texture, state);
-                } else {
-                    renderMesh(entry, mesh, attachment(entry.type(), playerModel), pose, collector, light, texture, state);
-                }
-            }
-        }
-    }
 
-    /** True for the round catalogue shield meshes that need first-person pose tweaks. */
-    public static boolean isRoundShield(CosmeticCatalog.Entry entry) {
-        return entry != null && entry.modelPaths().stream().anyMatch(
-                p -> p != null && (p.contains("roundshield") || p.contains("shield_heart")));
-    }
+            if (mesh != null) {
+               renderWings(entry, mesh, playerModel, pose, collector, light, texture, state);
+            } else {
+               renderFallback(entry, playerModel, pose, collector, light, texture, state);
+            }
+            break;
+         case "BOOTS":
+            if (mesh == null) {
+               renderFallback(entry, playerModel, pose, collector, light, texture, state);
+               return;
+            }
 
-    /**
-     * Submits a catalog shield in the pose after the vanilla item transform has
-     * been applied. Shield OBJ assets use several source scales, so the mesh is
-     * normalised to a vanilla-sized footprint while keeping its own aspect and
-     * centred on the item origin, matching the hand/item pose in first and
-     * third person.
-     */
-    static boolean renderItemShield(CosmeticCatalog.Entry entry, PoseStack pose,
-                                    SubmitNodeCollector collector, int light, boolean firstPerson) {
-        Mesh mesh = meshFor(entry);
-        if (mesh == null) {
-            return false;
-        }
-        Bounds bounds = mesh.bounds();
-        float width = Math.max(1f, bounds.maxX() - bounds.minX());
-        float height = Math.max(1f, bounds.maxY() - bounds.minY());
-        boolean roundShield = isRoundShield(entry);
-        // Round first-person shields are square meshes; the 14-pixel width limit
-        // shrinks them far below the vanilla shield's 22-pixel height and pushes
-        // nearly the whole silhouette below the viewport. Size those by height
-        // instead, while rectangular catalog shields keep the bounded fit.
-        float fit = firstPerson && roundShield
-                ? FIRST_PERSON_SHIELD_HEIGHT / height
-                : Math.min(FIRST_PERSON_SHIELD_WIDTH / width, FIRST_PERSON_SHIELD_HEIGHT / height);
-        float scale = entry.scale() * fit;
-        float centerX = (bounds.minX() + bounds.maxX()) * 0.5f;
-        float centerY = (bounds.minY() + bounds.maxY()) * 0.5f;
-        float centerZ = (bounds.minZ() + bounds.maxZ()) * 0.5f;
-        int color = ShieldStatusHud.tintShieldBase(0xFFFFFFFF);
+            renderMesh(entry, mesh, playerModel.rightLeg, pose, collector, light, texture, state);
+            renderMesh(entry, mesh, playerModel.leftLeg, pose, collector, light, texture, state);
+            break;
+         case "SHIELD":
+            if (mesh == null) {
+               return;
+            }
 
-        pose.pushPose();
-        pose.scale(scale, scale, scale);
-        pose.translate(-centerX, -centerY, -centerZ);
-        // Third-person held shields sit a bit low in the item pose; nudge up in
-        // item space before rotation so the offset stays vertical relative to hand.
-        float liftY = firstPerson ? 0f : -14f;
-        pose.translate(entry.translationX(), entry.translationY() + liftY, entry.translationZ());
-        if (!firstPerson) {
-            // Align third-person held shield orientation in the item pose.
-            pose.mulPose(new Quaternionf().rotateZ((float) Math.toRadians(90.0)));
-        }
-        if (roundShield) {
-            // Round/heart shield models have their design on the opposite face.
-            pose.mulPose(new Quaternionf().rotateY((float) Math.toRadians(180.0)));
-        } else if (!firstPerson) {
-            // Some non-round third-person shield meshes present the opposite face.
-            pose.mulPose(new Quaternionf().rotateY((float) Math.toRadians(180.0)));
-        }
-        if (DEBUG_SHIELDS) {
-            System.out.printf("[OctoClient] item shield entry=%s bounds=%.2f..%.2f x %.2f..%.2f x %.2f..%.2f fit=%.4f scale=%.5f round=%s first=%s%n",
-                    entry.key(), bounds.minX(), bounds.maxX(), bounds.minY(), bounds.maxY(),
-                    bounds.minZ(), bounds.maxZ(), fit, scale, roundShield, firstPerson);
-        }
-        Identifier texture = entry.texture();
-        boolean[] logged = {false};
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
-            if (DEBUG_SHIELDS && !logged[0]) {
-                logged[0] = true;
-                float minX = Float.POSITIVE_INFINITY;
-                float minY = Float.POSITIVE_INFINITY;
-                float minZ = Float.POSITIVE_INFINITY;
-                float maxX = Float.NEGATIVE_INFINITY;
-                float maxY = Float.NEGATIVE_INFINITY;
-                float maxZ = Float.NEGATIVE_INFINITY;
-                for (Triangle triangle : mesh.frameZero()) {
-                    for (Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-                        Vector3f point = matrix.pose().transformPosition(
-                                new Vector3f(vertex.x(), vertex.y(), vertex.z()), new Vector3f());
+            boolean left = true;
+            if ((Minecraft.getInstance().level == null ? null : Minecraft.getInstance().level.getEntity(state.id)) instanceof Player player) {
+               boolean off = player.getOffhandItem().is(Items.SHIELD);
+               boolean main = player.getMainHandItem().is(Items.SHIELD);
+               if (main && !off) {
+                  left = false;
+               }
+            }
+
+            ModelPart arm = left ? playerModel.leftArm : playerModel.rightArm;
+            renderShieldOnArm(entry, mesh, arm, pose, collector, light, texture, left, state.ageInTicks);
+            break;
+         case "PET":
+         case "PLAYER_PET":
+            if (mesh == null) {
+               renderFallback(entry, playerModel, pose, collector, light, texture, state);
+            } else {
+               renderPet(entry, mesh, playerModel, pose, collector, light, texture, state);
+            }
+            break;
+         default:
+            if (mesh == null) {
+               renderFallback(entry, playerModel, pose, collector, light, texture, state);
+            } else {
+               renderMesh(entry, mesh, attachment(entry.type(), playerModel), pose, collector, light, texture, state);
+            }
+      }
+   }
+
+   public static boolean isRoundShield(CosmeticCatalog.Entry entry) {
+      return entry != null && entry.modelPaths().stream().anyMatch(p -> p != null && (p.contains("roundshield") || p.contains("shield_heart")));
+   }
+
+   private static List<CatalogCosmeticRenderer.Triangle> shieldFrame(CatalogCosmeticRenderer.Mesh mesh) {
+      if (!mesh.animated() || mesh.animation() == null || mesh.animation().frameCount() <= 0) {
+         return mesh.frameZero();
+      }
+      float ticks = (float)(System.currentTimeMillis() % 3600000L) / 50.0F;
+      int frame = Math.floorMod((int)(ticks * mesh.animation().frameRate() / 20.0F), mesh.animation().frameCount());
+      return mesh.frame(frame);
+   }
+
+   static boolean renderItemShield(CosmeticCatalog.Entry entry, PoseStack pose, SubmitNodeCollector collector, int light, boolean firstPerson) {
+      CatalogCosmeticRenderer.Mesh mesh = meshFor(entry);
+      if (mesh == null) {
+         return false;
+      } else {
+         List<CatalogCosmeticRenderer.Triangle> shieldTriangles = shieldFrame(mesh);
+         CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+         float width = Math.max(1.0F, bounds.maxX() - bounds.minX());
+         float height = Math.max(1.0F, bounds.maxY() - bounds.minY());
+         boolean roundShield = isRoundShield(entry);
+         float fit = firstPerson && roundShield ? FIRST_PERSON_SHIELD_HEIGHT / height : Math.min(FIRST_PERSON_SHIELD_WIDTH / width, FIRST_PERSON_SHIELD_HEIGHT / height);
+         float scale = entry.scale() * fit * (firstPerson ? 0.62F : 1.0F);
+         float centerX = (bounds.minX() + bounds.maxX()) * 0.5F;
+         float centerY = (bounds.minY() + bounds.maxY()) * 0.5F;
+         float centerZ = (bounds.minZ() + bounds.maxZ()) * 0.5F;
+         int color = ShieldStatusHud.tintShieldBase(-1);
+         pose.pushPose();
+         pose.scale(scale, scale, scale);
+         pose.translate(-centerX, -centerY, -centerZ);
+         float liftY = firstPerson ? 0.0F : -14.0F;
+         pose.translate(entry.translationX(), entry.translationY() + liftY, entry.translationZ());
+         if (!firstPerson) {
+            pose.mulPose(new Quaternionf().rotateZ((float)Math.toRadians(90.0)));
+         }
+
+         if (roundShield) {
+            pose.mulPose(new Quaternionf().rotateY((float)Math.toRadians(180.0)));
+         } else if (!firstPerson) {
+            pose.mulPose(new Quaternionf().rotateY((float)Math.toRadians(180.0)));
+         }
+
+         if (DEBUG_SHIELDS) {
+            System.out
+               .printf(
+                  "[OctoClient] item shield entry=%s bounds=%.2f..%.2f x %.2f..%.2f x %.2f..%.2f fit=%.4f scale=%.5f round=%s first=%s%n",
+                  entry.key(),
+                  bounds.minX(),
+                  bounds.maxX(),
+                  bounds.minY(),
+                  bounds.maxY(),
+                  bounds.minZ(),
+                  bounds.maxZ(),
+                  fit,
+                  scale,
+                  roundShield,
+                  firstPerson
+               );
+         }
+
+         if (firstPerson) {
+            Matrix4f cameraShift = new Matrix4f().translation(0.70F, 1.02F, -0.07F).mul(pose.last().pose());
+            pose.last().pose().set(cameraShift);
+         }
+         Identifier texture = entry.texture();
+         boolean[] logged = new boolean[]{false};
+         collector.submitCustomGeometry(
+            pose,
+            RenderTypes.entityCutout(texture),
+            (matrix, vertices) -> {
+               if (DEBUG_SHIELDS && !logged[0]) {
+                  logged[0] = true;
+                  float minX = Float.POSITIVE_INFINITY;
+                  float minY = Float.POSITIVE_INFINITY;
+                  float minZ = Float.POSITIVE_INFINITY;
+                  float maxX = Float.NEGATIVE_INFINITY;
+                  float maxY = Float.NEGATIVE_INFINITY;
+                  float maxZ = Float.NEGATIVE_INFINITY;
+
+                  for (CatalogCosmeticRenderer.Triangle triangle : shieldTriangles) {
+                     for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
+                        Vector3f point = matrix.pose().transformPosition(new Vector3f(vertex.x(), vertex.y(), vertex.z()), new Vector3f());
                         minX = Math.min(minX, point.x);
                         minY = Math.min(minY, point.y);
                         minZ = Math.min(minZ, point.z);
                         maxX = Math.max(maxX, point.x);
                         maxY = Math.max(maxY, point.y);
                         maxZ = Math.max(maxZ, point.z);
-                    }
-                }
-                System.out.printf("[OctoClient] item shield geometry triangles=%d "
-                                + "cameraBounds=%.3f..%.3f x %.3f..%.3f x %.3f..%.3f%n",
-                        mesh.frameZero().size(), minX, maxX, minY, maxY, minZ, maxZ);
+                     }
+                  }
+
+                  System.out
+                     .printf(
+                        "[OctoClient] item shield geometry triangles=%d cameraBounds=%.3f..%.3f x %.3f..%.3f x %.3f..%.3f%n",
+                        shieldTriangles.size(),
+                        minX,
+                        maxX,
+                        minY,
+                        maxY,
+                        minZ,
+                        maxZ
+                     );
+               }
+
+               for (CatalogCosmeticRenderer.Triangle triangle : shieldTriangles) {
+                  emitTriangle(vertices, matrix, light, triangle, entry.flipUVs() ^ firstPerson, color, roundShield && firstPerson);
+               }
             }
-            for (Triangle triangle : mesh.frameZero()) {
-                // A 180 degree yaw shows the authored back face. Mirror U there so
-                // the design is not flipped when viewed from the front.
-                emitTriangle(vertices, matrix, light, triangle, entry.flipUVs(), color,
-                        roundShield && firstPerson);
+         );
+         pose.popPose();
+         return true;
+      }
+   }
+
+   private static boolean isMoving(AvatarRenderState state) {
+      Minecraft minecraft = Minecraft.getInstance();
+      Entity entity = minecraft.level == null ? null : minecraft.level.getEntity(state.id);
+      return entity != null && CapeSyncClient.isEntityMoving(entity);
+   }
+
+   private static void renderShieldOnArm(
+      CosmeticCatalog.Entry entry,
+      CatalogCosmeticRenderer.Mesh mesh,
+      ModelPart arm,
+      PoseStack pose,
+      SubmitNodeCollector collector,
+      int light,
+      Identifier texture,
+      boolean leftArm,
+      float ageInTicks
+   ) {
+      List<CatalogCosmeticRenderer.Triangle> shieldTriangles = mesh.animated()
+         ? mesh.frame(Math.floorMod((int)(ageInTicks * mesh.animation().frameRate() / 20.0F), mesh.animation().frameCount()))
+         : mesh.frameZero();
+      CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+      float width = Math.max(1.0F, bounds.maxX() - bounds.minX());
+      float height = Math.max(1.0F, bounds.maxY() - bounds.minY());
+      float fit = Math.min(14.0F / width, 22.0F / height);
+      float scale = entry.scale() * fit;
+      float centerX = (bounds.minX() + bounds.maxX()) * 0.5F;
+      float centerY = (bounds.minY() + bounds.maxY()) * 0.5F;
+      float centerZ = (bounds.minZ() + bounds.maxZ()) * 0.5F;
+      int color = ShieldStatusHud.tintShieldBase(-1);
+      pose.pushPose();
+      arm.translateAndRotate(pose);
+      float side = leftArm ? 1.0F : -1.0F;
+      pose.translate(side * 0.25F, 0.4375F, 0.0F);
+      boolean roundShield = entry.modelPaths().stream().anyMatch(p -> p != null && (p.contains("roundshield") || p.contains("shield_heart")));
+      pose.mulPose(new Quaternionf().rotateY((float)Math.toRadians(leftArm ? 90.0 : -90.0)));
+      pose.mulPose(new Quaternionf().rotateZ((float)Math.toRadians(roundShield ? 270.0 : 90.0)));
+      pose.scale(scale, scale, scale);
+      pose.translate(-centerX, -centerY, -centerZ);
+      pose.translate(entry.translationX(), entry.translationY(), entry.translationZ());
+      collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
+         for (CatalogCosmeticRenderer.Triangle triangle : shieldTriangles) {
+            emitTriangle(vertices, matrix, light, triangle, entry.flipUVs(), color, true, true);
+         }
+      });
+      pose.popPose();
+   }
+
+   private static void renderPet(
+      CosmeticCatalog.Entry entry,
+      CatalogCosmeticRenderer.Mesh mesh,
+      PlayerModel model,
+      PoseStack pose,
+      SubmitNodeCollector collector,
+      int light,
+      Identifier texture,
+      AvatarRenderState state
+   ) {
+      int animationFrame = mesh.animated()
+         ? Math.floorMod((int)(state.ageInTicks * mesh.animation().frameRate() / 20.0F), mesh.animation().frameCount())
+         : 0;
+      boolean localPlayer = CosmeticLayers.isLocalPlayer(state);
+      float cosmeticSize = localPlayer ? CatalogCosmetic.size(entry.id()) : 1.0F;
+      String orientation = localPlayer ? PetRotation.catalog(entry.id()) : PetRotation.defaultFor(petFolder(entry));
+      List<CatalogCosmeticRenderer.Triangle> triangles = PET_TRIANGLES.computeIfAbsent(
+         entry.texturePath() + "|" + String.join(",", entry.modelPaths()) + "|" + orientation + "|" + animationFrame + "|" + cosmeticSize,
+         ignored -> petTriangles(entry, mesh, animationFrame, orientation, cosmeticSize)
+      );
+      if (!triangles.isEmpty()) {
+         pose.pushPose();
+         model.body.translateAndRotate(pose);
+         pose.translate(
+            entry.translationX() + PET_SIDE_PX / 16.0F,
+            entry.translationY() + PET_LIFT_PX / 16.0F,
+            entry.translationZ() + PET_DEPTH_PX / 16.0F
+         );
+         collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
+            for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+               emitTriangle(vertices, matrix, light, triangle, entry.flipUVs());
             }
-        });
-        pose.popPose();
-        return true;
-    }
+         });
+         pose.popPose();
+      }
+   }
 
-    private static boolean isMoving(AvatarRenderState state) {
-        Minecraft minecraft = Minecraft.getInstance();
-        Entity entity = minecraft.level == null ? null : minecraft.level.getEntity(state.id);
-        return entity != null && CapeSyncClient.isEntityMoving(entity);
-    }
+   private static List<CatalogCosmeticRenderer.Triangle> petTriangles(
+      CosmeticCatalog.Entry entry, CatalogCosmeticRenderer.Mesh mesh, int animationFrame, String orientation, float size
+   ) {
+      List<CatalogCosmeticRenderer.Triangle> source = petRestTriangles(mesh, animationFrame);
+      if (source.isEmpty()) {
+         return List.of();
+      } else {
+         List<Vector3f> mapped = new ArrayList<>(source.size() * 3);
+         float minX = Float.MAX_VALUE;
+         float minY = Float.MAX_VALUE;
+         float minZ = Float.MAX_VALUE;
+         float maxX = -Float.MAX_VALUE;
+         float maxY = -Float.MAX_VALUE;
+         float maxZ = -Float.MAX_VALUE;
 
-    // ------------------------------------------------------------------
-    // Static OBJ / generic MD5 meshes (bandanas, backpacks, tails, hats)
-    // ------------------------------------------------------------------
-
-    private static void renderShieldOnArm(CosmeticCatalog.Entry entry, Mesh mesh, ModelPart arm, PoseStack pose,
-                                          SubmitNodeCollector collector, int light, Identifier texture, boolean leftArm) {
-        Bounds bounds = mesh.bounds();
-        float width = Math.max(1f, bounds.maxX() - bounds.minX());
-        float height = Math.max(1f, bounds.maxY() - bounds.minY());
-        float fit = Math.min(FIRST_PERSON_SHIELD_WIDTH / width, FIRST_PERSON_SHIELD_HEIGHT / height);
-        float scale = entry.scale() * fit;
-        float centerX = (bounds.minX() + bounds.maxX()) * 0.5f;
-        float centerY = (bounds.minY() + bounds.maxY()) * 0.5f;
-        float centerZ = (bounds.minZ() + bounds.maxZ()) * 0.5f;
-        int color = ShieldStatusHud.tintShieldBase(0xFFFFFFFF);
-
-        pose.pushPose();
-        arm.translateAndRotate(pose);
-        // Place on the forearm, on the outer side of the arm.
-        float side = leftArm ? 1f : -1f;
-        pose.translate(side * (4f / 16f), 7f / 16f, 0f);
-        // Face the shield outward from the arm.
-        boolean roundShield = entry.modelPaths().stream().anyMatch(
-                p -> p != null && (p.contains("roundshield") || p.contains("shield_heart")));
-        pose.mulPose(new Quaternionf().rotateY((float) Math.toRadians(leftArm ? 90.0 : -90.0)));
-        pose.mulPose(new Quaternionf().rotateZ((float) Math.toRadians(roundShield ? 270.0 : 90.0)));
-        pose.scale(scale, scale, scale);
-        pose.translate(-centerX, -centerY, -centerZ);
-        pose.translate(entry.translationX(), entry.translationY(), entry.translationZ());
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
-            for (Triangle triangle : mesh.frameZero()) {
-                // The arm pose shows the shield from its opposite side, so both
-                // faces need U mirrored; otherwise the catalog design reads
-                // spiegelverkehrt compared with the held shield.
-                emitTriangle(vertices, matrix, light, triangle, entry.flipUVs(), color, true, true);
+         for (CatalogCosmeticRenderer.Triangle triangle : source) {
+            for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
+               Vector3f point = PetRotation.apply(orientation, vertex.x(), vertex.y(), vertex.z());
+               float x = point.x();
+               float y = point.y();
+               float z = point.z();
+               mapped.add(point);
+               minX = Math.min(minX, x);
+               maxX = Math.max(maxX, x);
+               minY = Math.min(minY, y);
+               maxY = Math.max(maxY, y);
+               minZ = Math.min(minZ, z);
+               maxZ = Math.max(maxZ, z);
             }
-        });
-        pose.popPose();
-    }
+         }
 
-    /**
-     * Where the top edge of a body-space mesh belongs, in blocks below the part
-     * pivot (+ is down).
-     *
-     * <p>The catalogue assets were exported from three different tools, so they
-     * arrive in three coordinate conventions: head-local (hats, ears, bandanas),
-     * part-local (swords, bows) and whole-player (backpacks, tails, boots). Only
-     * the first two line up when a mesh is drawn straight at the part pivot; a
-     * whole-player mesh kept its authored height and therefore sat roughly a
-     * block too high - the cat tail rose out of the hips into the skull, and a
-     * backpack covered the head instead of the back. These targets rebase such a
-     * mesh on its own bounds, so the authored coordinates no longer matter.</p>
-     */
-    private static final Map<String, Float> BODY_TOP_TARGET = Map.of(
-            "BACK", -0.12f,
-            "TAIL", 0.25f,
-            "ARM_BAND", -0.19f,
-            "NECK", -0.63f,
-            "BELT", 0.12f,
-            "PET", -0.38f);
-    /** Safety margin: meshes already close to their target are left untouched. */
-    private static final float ANCHOR_SLACK = 0.35f;
+         float footprint = Math.max(1.0E-4F, Math.max(maxX - minX, maxZ - minZ));
+         float scale = PET_FOOTPRINT_PX * size / footprint / 16.0F;
+         float centerX = (minX + maxX) * 0.5F;
+         float centerY = (minY + maxY) * 0.5F;
+         float centerZ = (minZ + maxZ) * 0.5F;
+         List<CatalogCosmeticRenderer.Triangle> triangles = new ArrayList<>(source.size());
 
-    /**
-     * Companion pets are normalised by their footprint (the wider of width and
-     * depth), not by their full height: long tails and ears dominate the height
-     * and used to shrink the body to a few pixels.
-     */
-    private static final float PET_FOOTPRINT_PX = 9f;
-    /**
-     * Pet placement relative to the body pivot, in model pixels. The pet is
-     * pushed a full block to the side: closer than that the player model clipped
-     * off half of it, which read as a squashed animal.
-     */
-    private static final float PET_SIDE_PX = -13f;
-    private static final float PET_LIFT_PX = 1f;
-    private static final float PET_DEPTH_PX = -2f;
-    /**
-     * Pets do not share one orientation: the catalogue was built by several
-     * exporters, so a handful stand on Z or face backwards. Only the pets that
-     * differ from "Y up, face -Z" are listed here, keyed by their model folder.
-     */
-    private static final Map<String, List<Triangle>> PET_TRIANGLES = new HashMap<>();
+         for (int i = 0; i < source.size(); i++) {
+            CatalogCosmeticRenderer.Triangle triangle = source.get(i);
+            triangles.add(
+               new CatalogCosmeticRenderer.Triangle(
+                  petVertex(mapped.get(i * 3), triangle.first(), centerX, centerY, centerZ, scale),
+                  petVertex(mapped.get(i * 3 + 1), triangle.second(), centerX, centerY, centerZ, scale),
+                  petVertex(mapped.get(i * 3 + 2), triangle.third(), centerX, centerY, centerZ, scale)
+               )
+            );
+         }
 
-    /**
-     * Draws a companion pet floating beside the left shoulder. The pet follows
-     * the body part, so it stays in place while the player walks and turns.
-     */
-    private static void renderPet(CosmeticCatalog.Entry entry, Mesh mesh, PlayerModel model, PoseStack pose,
-                                  SubmitNodeCollector collector, int light, Identifier texture) {
-        // The rotation is part of the key, so changing the pet's Rotation row in
-        // the dashboard replaces the cached mesh instead of keeping the old one.
-        List<Triangle> triangles = PET_TRIANGLES.computeIfAbsent(
-                entry.texturePath() + "|" + String.join(",", entry.modelPaths())
-                        + "|" + PetRotation.catalog(entry.id()),
-                ignored -> petTriangles(entry, mesh));
-        if (triangles.isEmpty()) {
-            return;
-        }
-        pose.pushPose();
-        model.body.translateAndRotate(pose);
-        pose.translate(entry.translationX() + PET_SIDE_PX / 16f,
-                entry.translationY() + PET_LIFT_PX / 16f,
-                entry.translationZ() + PET_DEPTH_PX / 16f);
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
-            for (Triangle triangle : triangles) {
-                emitTriangle(vertices, matrix, light, triangle, entry.flipUVs());
-            }
-        });
-        pose.popPose();
-    }
+         return List.copyOf(triangles);
+      }
+   }
 
-    /**
-     * Maps a pet mesh into player space and normalises it to a companion size.
-     *
-     * <p>Pet assets are Y up with the face toward -Z and their weights carry
-     * model-space positions, so they need their own skinning and axis mapping;
-     * the shared OBJ/MD5 path drew them stretched and lying on their back. They
-     * are also normalised by their footprint rather than their height, because a
-     * long tail or a pair of ears dominated the height and shrank the body to a
-     * few pixels.</p>
-     */
-    private static List<Triangle> petTriangles(CosmeticCatalog.Entry entry, Mesh mesh) {
-        List<Triangle> source = petRestTriangles(mesh);
-        if (source.isEmpty()) {
-            return List.of();
-        }
-        String orientation = PetRotation.catalog(entry.id());
-        List<Vector3f> mapped = new ArrayList<>(source.size() * 3);
-        float minX = Float.MAX_VALUE;
-        float minY = Float.MAX_VALUE;
-        float minZ = Float.MAX_VALUE;
-        float maxX = -Float.MAX_VALUE;
-        float maxY = -Float.MAX_VALUE;
-        float maxZ = -Float.MAX_VALUE;
-        for (Triangle triangle : source) {
-            for (Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-                Vector3f point = PetRotation.apply(orientation, vertex.x(), vertex.y(), vertex.z());
-                float x = point.x();
-                float y = point.y();
-                float z = point.z();
-                mapped.add(point);
-                minX = Math.min(minX, x);
-                maxX = Math.max(maxX, x);
-                minY = Math.min(minY, y);
-                maxY = Math.max(maxY, y);
-                minZ = Math.min(minZ, z);
-                maxZ = Math.max(maxZ, z);
-            }
-        }
-        float footprint = Math.max(1.0e-4f, Math.max(maxX - minX, maxZ - minZ));
-        float scale = PET_FOOTPRINT_PX / footprint / 16f;
-        float centerX = (minX + maxX) * 0.5f;
-        float centerY = (minY + maxY) * 0.5f;
-        float centerZ = (minZ + maxZ) * 0.5f;
-        List<Triangle> triangles = new ArrayList<>(source.size());
-        for (int i = 0; i < source.size(); i++) {
-            Triangle triangle = source.get(i);
-            triangles.add(new Triangle(
-                    petVertex(mapped.get(i * 3), triangle.first(), centerX, centerY, centerZ, scale),
-                    petVertex(mapped.get(i * 3 + 1), triangle.second(), centerX, centerY, centerZ, scale),
-                    petVertex(mapped.get(i * 3 + 2), triangle.third(), centerX, centerY, centerZ, scale)));
-        }
-        return List.copyOf(triangles);
-    }
-
-    /** Model folder name of a pet, e.g. {@code pet_15} or {@code axolotl_pet}. */
-    private static String petFolder(CosmeticCatalog.Entry entry) {
-        List<String> paths = entry.modelPaths();
-        if (paths == null || paths.isEmpty()) {
+   private static String petFolder(CosmeticCatalog.Entry entry) {
+      List<String> paths = entry.modelPaths();
+      if (paths != null && !paths.isEmpty()) {
+         String path = paths.get(0);
+         int end = path.lastIndexOf(47);
+         if (end < 0) {
             return "";
-        }
-        String path = paths.get(0);
-        int end = path.lastIndexOf('/');
-        if (end < 0) {
-            return "";
-        }
-        int start = path.lastIndexOf('/', end - 1);
-        return path.substring(start + 1, end);
-    }
+         } else {
+            int start = path.lastIndexOf(47, end - 1);
+            return path.substring(start + 1, end);
+         }
+      } else {
+         return "";
+      }
+   }
 
-    private static Vertex petVertex(Vector3f point, Vertex source, float centerX, float centerY,
-                                    float centerZ, float scale) {
-        return new Vertex(new Vector3f(
-                (point.x - centerX) * scale,
-                (point.y - centerY) * scale,
-                (point.z - centerZ) * scale), source.u(), source.v());
-    }
+   private static CatalogCosmeticRenderer.Vertex petVertex(
+      Vector3f point, CatalogCosmeticRenderer.Vertex source, float centerX, float centerY, float centerZ, float scale
+   ) {
+      return new CatalogCosmeticRenderer.Vertex(
+         new Vector3f((point.x - centerX) * scale, (point.y - centerY) * scale, (point.z - centerZ) * scale), source.u(), source.v()
+      );
+   }
 
-    /**
-     * Rest pose of a pet mesh. Almost every pet ships weights that already carry
-     * model-space positions, so adding the joint translation on top stretched the
-     * mesh into a column of spikes; a few (slime_pet) are ordinary Doom 3 meshes
-     * with joint-relative weights and collapse to a line without it. Both are
-     * skinned and the compact one wins, unless it is degenerate. Wings, cloaks,
-     * tails and hats are MD5 too but always keep the relative weights, so the
-     * choice stays in this pet-only path.
-     */
-    private static List<Triangle> petRestTriangles(Mesh mesh) {
-        if (!mesh.md5()) {
-            return mesh.frameZero();
-        }
-        List<Triangle> result = new ArrayList<>();
-        for (Md5Model model : mesh.md5Models) {
-            List<Joint> joints = mesh.animation() == null
-                    ? model.bindJoints()
-                    : poseJoints(mesh.animation(), 0);
-            List<Triangle> absolute = poseTriangles(model, joints, false);
-            List<Triangle> skinned = isFlat(absolute) ? poseTriangles(model, joints, true) : absolute;
-            // The exporters baked their own axis conversion into the root joint:
-            // half of them carry +90 degrees about X, the other half -90. The
-            // -90 group therefore lands upside down once its joints are applied,
-            // which is why those pets stared at the floor or at the player's
-            // back while the bee and the black cat were already correct.
+   private static List<CatalogCosmeticRenderer.Triangle> petRestTriangles(CatalogCosmeticRenderer.Mesh mesh, int animationFrame) {
+      if (!mesh.md5()) {
+         return mesh.frameZero();
+      } else {
+         List<CatalogCosmeticRenderer.Triangle> result = new ArrayList<>();
+
+         for (CatalogCosmeticRenderer.Md5Model model : mesh.md5Models) {
+            List<CatalogCosmeticRenderer.Joint> joints =
+               mesh.animation() == null ? model.bindJoints() : poseJoints(mesh.animation(), animationFrame);
+            List<CatalogCosmeticRenderer.Triangle> absolute = poseTriangles(model, joints, false);
+            List<CatalogCosmeticRenderer.Triangle> skinned = isFlat(absolute) ? poseTriangles(model, joints, true) : absolute;
             result.addAll(rootFacesDown(joints) ? flipAboutX(skinned) : skinned);
-        }
-        return List.copyOf(result);
-    }
+         }
 
-    /** True for the pets whose root joint rotated the mesh a quarter turn the wrong way. */
-    private static boolean rootFacesDown(List<Joint> joints) {
-        if (joints.isEmpty()) {
-            return false;
-        }
-        return joints.get(0).rotation().x() < 0f;
-    }
+         return List.copyOf(result);
+      }
+   }
 
-    /** Half turn about X, applied to an already skinned pet mesh. */
-    private static List<Triangle> flipAboutX(List<Triangle> triangles) {
-        List<Triangle> flipped = new ArrayList<>(triangles.size());
-        for (Triangle triangle : triangles) {
-            flipped.add(new Triangle(flipVertex(triangle.first()), flipVertex(triangle.second()),
-                    flipVertex(triangle.third())));
-        }
-        return flipped;
-    }
+   private static boolean rootFacesDown(List<CatalogCosmeticRenderer.Joint> joints) {
+      return joints.isEmpty() ? false : joints.get(0).rotation().x() < 0.0F;
+   }
 
-    private static Vertex flipVertex(Vertex vertex) {
-        return new Vertex(new Vector3f(vertex.x(), -vertex.y(), -vertex.z()), vertex.u(), vertex.v());
-    }
+   private static List<CatalogCosmeticRenderer.Triangle> flipAboutX(List<CatalogCosmeticRenderer.Triangle> triangles) {
+      List<CatalogCosmeticRenderer.Triangle> flipped = new ArrayList<>(triangles.size());
 
-    /** True when a pet mesh collapsed onto a line, which a wrong skin mode does. */
-    private static boolean isFlat(List<Triangle> triangles) {
-        if (triangles.isEmpty()) {
-            return false;
-        }
-        float minX = Float.MAX_VALUE;
-        float minY = Float.MAX_VALUE;
-        float minZ = Float.MAX_VALUE;
-        float maxX = -Float.MAX_VALUE;
-        float maxY = -Float.MAX_VALUE;
-        float maxZ = -Float.MAX_VALUE;
-        for (Triangle triangle : triangles) {
-            for (Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-                minX = Math.min(minX, vertex.x());
-                maxX = Math.max(maxX, vertex.x());
-                minY = Math.min(minY, vertex.y());
-                maxY = Math.max(maxY, vertex.y());
-                minZ = Math.min(minZ, vertex.z());
-                maxZ = Math.max(maxZ, vertex.z());
+      for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+         flipped.add(new CatalogCosmeticRenderer.Triangle(flipVertex(triangle.first()), flipVertex(triangle.second()), flipVertex(triangle.third())));
+      }
+
+      return flipped;
+   }
+
+   private static CatalogCosmeticRenderer.Vertex flipVertex(CatalogCosmeticRenderer.Vertex vertex) {
+      return new CatalogCosmeticRenderer.Vertex(new Vector3f(vertex.x(), -vertex.y(), -vertex.z()), vertex.u(), vertex.v());
+   }
+
+   private static boolean isFlat(List<CatalogCosmeticRenderer.Triangle> triangles) {
+      if (triangles.isEmpty()) {
+         return false;
+      } else {
+         float minX = Float.MAX_VALUE;
+         float minY = Float.MAX_VALUE;
+         float minZ = Float.MAX_VALUE;
+         float maxX = -Float.MAX_VALUE;
+         float maxY = -Float.MAX_VALUE;
+         float maxZ = -Float.MAX_VALUE;
+
+         for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+            for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
+               minX = Math.min(minX, vertex.x());
+               maxX = Math.max(maxX, vertex.x());
+               minY = Math.min(minY, vertex.y());
+               maxY = Math.max(maxY, vertex.y());
+               minZ = Math.min(minZ, vertex.z());
+               maxZ = Math.max(maxZ, vertex.z());
             }
-        }
-        float height = Math.max(maxY - minY, 1.0e-4f);
-        return Math.min(maxX - minX, maxZ - minZ) < Math.max(0.05f, height * 0.05f);
-    }
+         }
 
-    private static void renderMesh(CosmeticCatalog.Entry entry, Mesh mesh, ModelPart part, PoseStack pose,
-                                   SubmitNodeCollector collector, int light, Identifier texture,
-                                   AvatarRenderState state) {
-        boolean bandana = entry.type().equals("BANDANA");
-        float scale = entry.scale();
-        float offsetY = 0f;
-        if (bandana) {
-            // Bandana OBJ assets are authored Y-up with the face toward +Z and
-            // the knot/tails on -Z. Player model space is Y-down with the face
-            // toward -Z, so both axes are flipped (a 180 degree rotation about
-            // X). The band is the top of the mesh, so aligning the top edge
-            // under the crown puts the band on the upper head and the knot at
-            // the back, like the Bedrock bandana geometry, instead of hanging
-            // the band at the neck.
-            Bounds bounds = mesh.bounds();
-            offsetY = BANDANA_TOP_Y + bounds.maxY() * scale - entry.translationY();
-        }
-        pose.pushPose();
-        part.translateAndRotate(pose);
-        // Catalog hats sit a good half pixel into the skull; lift the whole
-        // group so the brim clears the head instead of cutting through it.
-        float liftY = entry.type().equals("HAT") ? -1.1f / 16f : 0f;
-        if (entry.type().equals("HAT")) {
-            for (String path : entry.modelPaths()) {
-                if (path == null) {
-                    continue;
-                }
-                if (path.endsWith("/demon_helmet.obj")) {
-                    liftY -= DEMON_HELMET_LIFT;
-                } else if (path.endsWith("/sasukey_demon_horns.obj")) {
-                    liftY -= DEMON_HORNS_LIFT;
-                }
+         float height = Math.max(maxY - minY, 1.0E-4F);
+         return Math.min(maxX - minX, maxZ - minZ) < Math.max(0.05F, height * 0.05F);
+      }
+   }
+
+   private static void renderBackMounted(
+      CosmeticCatalog.Entry entry,
+      CatalogCosmeticRenderer.Mesh mesh,
+      ModelPart part,
+      PoseStack pose,
+      SubmitNodeCollector collector,
+      int light,
+      Identifier texture,
+      AvatarRenderState state
+   ) {
+      float cosmeticSize = CosmeticLayers.isLocalPlayer(state) ? CatalogCosmetic.size(entry.id()) : 1.0F;
+      CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+      float rawWidth = Math.max(1.0E-4F, bounds.maxX() - bounds.minX());
+      float rawHeight = Math.max(1.0E-4F, bounds.maxY() - bounds.minY());
+      float rawDepth = Math.max(1.0E-4F, bounds.maxZ() - bounds.minZ());
+      float centerX = (bounds.minX() + bounds.maxX()) * 0.5F;
+      float centerY = (bounds.minY() + bounds.maxY()) * 0.5F;
+      float centerZ = (bounds.minZ() + bounds.maxZ()) * 0.5F;
+      String type = entry.type();
+      pose.pushPose();
+      part.translateAndRotate(pose);
+      if (type.equals("TAIL")) {
+         float scale = Math.abs(entry.scale());
+         if (!(scale > 1.0E-5F)) {
+            scale = 0.0625F;
+         }
+
+         boolean lionTail = entry.name().toLowerCase(Locale.ROOT).contains("lion");
+         float maximumHeight = (lionTail ? 0.62F : 0.86F) * cosmeticSize;
+         if (rawHeight * scale > maximumHeight) {
+            scale = maximumHeight / rawHeight;
+         }
+
+         float tailY = 0.83625F;
+         if (lionTail) {
+            pose.translate(-centerX * scale, tailY + Math.min(0.0F, bounds.minY()) * scale, 0.13F + bounds.maxZ() * scale);
+            pose.scale(scale, scale, -scale);
+         } else {
+            boolean hangingModel = bounds.maxY() < rawHeight * 0.15F && bounds.minY() < -rawHeight * 0.5F;
+            float translateY = hangingModel ? tailY + bounds.minY() * scale : tailY;
+            pose.translate(-centerX * scale, translateY, 0.13F + bounds.maxZ() * scale);
+            pose.scale(scale, -scale, -scale);
+         }
+      } else if (type.equals("BACK")) {
+         float scale = Math.min(
+            0.58F * cosmeticSize / rawHeight, Math.min(0.50F * cosmeticSize / rawWidth, 0.42F * cosmeticSize / rawDepth)
+         );
+         float targetCenterY = 0.45F;
+         pose.translate(-centerX * scale, targetCenterY + centerY * scale, 0.145F + bounds.maxZ() * scale);
+         pose.scale(scale, -scale, -scale);
+      } else {
+         float scale = Math.min(0.95F / rawHeight, Math.min(0.38F / rawDepth, 0.16F / rawWidth));
+         float halfThickness = rawWidth * scale * 0.5F;
+         pose.translate(0.0F, 0.40F, 0.14F + halfThickness);
+         boolean hammer = entry.name() != null && entry.name().toLowerCase(Locale.ROOT).contains("hammer");
+         pose.mulPose(new Quaternionf().rotateZ((float)Math.toRadians(hammer ? 35.0 : 215.0)));
+         pose.mulPose(new Quaternionf().rotateY((float)Math.toRadians(90.0)));
+         pose.scale(scale, -scale, -scale);
+         pose.translate(-centerX, -centerY, -centerZ);
+      }
+
+      int animationFrame = mesh.animated()
+         ? Math.floorMod((int)(state.ageInTicks * mesh.animation().frameRate() / 20.0F), mesh.animation().frameCount())
+         : 0;
+      List<CatalogCosmeticRenderer.Triangle> frameTriangles = mesh.frame(animationFrame);
+      collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
+         for (CatalogCosmeticRenderer.Triangle triangle : frameTriangles) {
+            emitTriangle(vertices, matrix, light, triangle, entry.flipUVs());
+         }
+      });
+      pose.popPose();
+   }
+
+   private static void renderFloatingHalo(
+      CosmeticCatalog.Entry entry,
+      CatalogCosmeticRenderer.Mesh mesh,
+      ModelPart part,
+      PoseStack pose,
+      SubmitNodeCollector collector,
+      int light,
+      Identifier texture,
+      AvatarRenderState state
+   ) {
+      float cosmeticSize = CosmeticLayers.isLocalPlayer(state) ? CatalogCosmetic.size(entry.id()) : 1.0F;
+      CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+      float rawWidth = Math.max(1.0E-4F, bounds.maxX() - bounds.minX());
+      float rawHeight = Math.max(1.0E-4F, bounds.maxY() - bounds.minY());
+      float rawDepth = Math.max(1.0E-4F, bounds.maxZ() - bounds.minZ());
+      float centerX = (bounds.minX() + bounds.maxX()) * 0.5F;
+      float centerZ = (bounds.minZ() + bounds.maxZ()) * 0.5F;
+      float scale = Math.abs(entry.scale());
+      if (!(scale > 1.0E-5F)) {
+         scale = 0.0625F;
+      }
+      scale *= cosmeticSize;
+      float horizontal = Math.max(rawWidth, rawDepth) * scale;
+      if (horizontal > 0.95F * cosmeticSize) {
+         scale *= 0.95F * cosmeticSize / horizontal;
+      }
+      float vertical = rawHeight * scale;
+      if (vertical > 0.50F * cosmeticSize) {
+         scale *= 0.50F * cosmeticSize / vertical;
+      }
+      pose.pushPose();
+      part.translateAndRotate(pose);
+      pose.translate(-centerX * scale, -0.62F * cosmeticSize + bounds.minY() * scale, centerZ * scale);
+      pose.scale(scale, -scale, -scale);
+      int animationFrame = mesh.animated()
+         ? Math.floorMod((int)(state.ageInTicks * mesh.animation().frameRate() / 20.0F), mesh.animation().frameCount())
+         : 0;
+      List<CatalogCosmeticRenderer.Triangle> frameTriangles = mesh.frame(animationFrame);
+      collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
+         for (CatalogCosmeticRenderer.Triangle triangle : frameTriangles) {
+            emitTriangle(vertices, matrix, light, triangle, entry.flipUVs());
+         }
+      });
+      pose.popPose();
+   }
+
+   private static void renderMesh(
+      CosmeticCatalog.Entry entry,
+      CatalogCosmeticRenderer.Mesh mesh,
+      ModelPart part,
+      PoseStack pose,
+      SubmitNodeCollector collector,
+      int light,
+      Identifier texture,
+      AvatarRenderState state
+   ) {
+      if (entry.type().equals("TAIL") || entry.type().equals("BACK") || entry.type().equals("SWORD")) {
+         renderBackMounted(entry, mesh, part, pose, collector, light, texture, state);
+         return;
+      }
+
+      if (entry.type().equals("HAT") && entry.name() != null && entry.name().toLowerCase(Locale.ROOT).contains("halo")) {
+         renderFloatingHalo(entry, mesh, part, pose, collector, light, texture, state);
+         return;
+      }
+
+      boolean bandana = entry.type().equals("BANDANA");
+      float cosmeticSize = CosmeticLayers.isLocalPlayer(state) ? CatalogCosmetic.size(entry.id()) : 1.0F;
+      float scale = entry.type().equals("HAT") ? entry.scale() * 0.85F * cosmeticSize : entry.scale() * cosmeticSize;
+      float offsetY = 0.0F;
+      if (bandana) {
+         CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+         offsetY = -0.484375F + bounds.maxY() * scale - entry.translationY();
+      }
+
+      pose.pushPose();
+      part.translateAndRotate(pose);
+      float liftY = entry.type().equals("HAT") ? -0.06875F : 0.0F;
+      if (entry.type().equals("HAT")) {
+         for (String path : entry.modelPaths()) {
+            if (path != null) {
+               if (path.endsWith("/demon_helmet.obj")) {
+                  liftY -= 0.25F;
+               } else if (path.endsWith("/sasukey_demon_horns.obj")) {
+                  liftY -= 0.125F;
+               }
             }
-            // Glasses and sunglasses sat visibly too high on the face, so they get
-            // a small extra drop by default; the per-item Height Offset still wins.
-            if (isGlasses(entry.name())) {
-                liftY -= 0.6f / 16f;
+         }
+
+      }
+
+      if (entry.type().equals("EYES") || isGlasses(entry.name())) {
+         CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+         float modelCenterY = (bounds.minY() + bounds.maxY()) * 0.5F * scale;
+         liftY = EYE_LINE_Y + modelCenterY - entry.translationY();
+      }
+
+      float anchorY = 0.0F;
+      Float topTarget = BODY_TOP_TARGET.get(entry.type());
+      if (topTarget != null && mesh != null) {
+         float topEdge = -mesh.bounds().maxY() * scale;
+         if (topEdge < topTarget - ANCHOR_SLACK) {
+            anchorY = topTarget - topEdge;
+         }
+      }
+
+      float backZ = entry.type().equals("BACK") || entry.type().equals("SWORD") ? 0.12F : 0.0F;
+      pose.translate(entry.translationX(), entry.translationY() + offsetY + liftY + anchorY, entry.translationZ() + backZ);
+      pose.scale(scale, -scale, -scale);
+      float swayTop = mesh.bounds().maxY();
+      float swayTime = state.ageInTicks / 20.0F;
+      int animationFrame = mesh.animated()
+         ? Math.floorMod((int)(state.ageInTicks * mesh.animation().frameRate() / 20.0F), mesh.animation().frameCount())
+         : 0;
+      List<CatalogCosmeticRenderer.Triangle> frameTriangles = mesh.frame(animationFrame);
+      collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
+         for (CatalogCosmeticRenderer.Triangle triangle : frameTriangles) {
+            if (bandana) {
+               triangle = swayBandana(triangle, swayTop, swayTime);
             }
-        }
-        float anchorY = 0f;
-        Float topTarget = BODY_TOP_TARGET.get(entry.type());
-        if (topTarget != null && mesh != null) {
-            // Authored max Y is the top edge; the mesh is drawn Y-flipped, so the
-            // top edge currently sits at -maxY * scale below the part pivot.
-            float topEdge = -mesh.bounds().maxY() * scale;
-            if (topEdge < topTarget - ANCHOR_SLACK) {
-                anchorY = topTarget - topEdge;
-            }
-        }
-        pose.translate(entry.translationX(), entry.translationY() + offsetY + liftY + anchorY,
-                entry.translationZ());
-        // Bandanas are authored Y-up, face toward +Z, knot at -Z. Java model
-        // space is Y-down with the back of the head at +Z, so a real 180 degree
-        // turn about X flips both Y and Z. Flipping only Y left the knot on the
-        // forehead, which is why every catalog bandana read as "falsch herum".
-        // Bandanas stay rigid: the cape cloth simulation is only for capes.
-        pose.scale(scale, -scale, -scale);
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
-            for (Triangle triangle : mesh.frameZero()) {
-                emitTriangle(vertices, matrix, light, triangle, entry.flipUVs());
-            }
-        });
-        pose.popPose();
-    }
 
-    /** Eyewear by name, used for its lower default position on the face. */
-    private static boolean isGlasses(String name) {
-        if (name == null) {
-            return false;
-        }
-        String lower = name.toLowerCase(java.util.Locale.ROOT);
-        return lower.contains("glasses") || lower.contains("sunglasses")
-                || lower.contains("shades") || lower.contains("goggles")
-                || lower.contains("goggle") || lower.contains("eyewear");
-    }
+            emitTriangle(vertices, matrix, light, triangle, entry.flipUVs());
+         }
+      });
+      pose.popPose();
+   }
 
-    private static ModelPart attachment(String type, PlayerModel model) {
-        return switch (type) {
-            case "HAT", "BANDANA", "EARS", "NOSE", "MOUTH", "EYES", "MASK",
-                    "INSIDER_NAMETAG_ICON", "BLC_NAMETAG_ICON", "INSIDER_NAMETAG_BORDER" -> model.head;
-            case "BOW", "SWORD", "SHIELD", "ARM_BAND" -> model.rightArm;
-            default -> model.body;
-        };
-    }
+   private static CatalogCosmeticRenderer.Triangle swayBandana(CatalogCosmeticRenderer.Triangle triangle, float topY, float time) {
+      return new CatalogCosmeticRenderer.Triangle(
+         swayBandanaVertex(triangle.first(), topY, time), swayBandanaVertex(triangle.second(), topY, time), swayBandanaVertex(triangle.third(), topY, time)
+      );
+   }
 
-    // ------------------------------------------------------------------
-    // Wings
-    // ------------------------------------------------------------------
+   private static CatalogCosmeticRenderer.Vertex swayBandanaVertex(CatalogCosmeticRenderer.Vertex vertex, float topY, float time) {
+      Vector3f position = vertex.position();
+      float fall = Math.max(0.0F, topY - position.y);
+      if (fall <= 0.0F) {
+         return vertex;
+      } else {
+         float x = position.x + (float)Math.sin((double)(time * 1.25F + position.y * 0.55F)) * 0.04F * fall;
+         float z = position.z + (float)Math.cos((double)(time * 0.9F + position.y * 0.35F)) * 0.025F * fall;
+         return new CatalogCosmeticRenderer.Vertex(new Vector3f(x, position.y, z), vertex.u(), vertex.v());
+      }
+   }
 
-    private static void renderWings(CosmeticCatalog.Entry entry, Mesh mesh, PlayerModel model, PoseStack pose,
-                                    SubmitNodeCollector collector, int light, Identifier texture,
-                                    AvatarRenderState state) {
-        boolean moving = isMoving(state);
-        float speed = moving ? WING_MOVING_SPEED : WING_IDLE_SPEED;
-        boolean md5 = mesh.md5();
-        // MD5 wings play a baked clip. Keep the fractional frame position and
-        // blend the two neighbouring frames, otherwise a 24 fps clip sampled
-        // at a handful of frames per second visibly steps instead of moving.
-        List<Triangle> frameFirst;
-        List<Triangle> frameSecond;
-        float frameBlend;
-        if (md5 && mesh.animated()) {
-            float position = animationPosition(mesh, state.ageInTicks / 20f * speed);
-            int base = (int) Math.floor(position);
-            frameFirst = mesh.frame(base);
-            frameSecond = mesh.frame(base + 1);
-            frameBlend = position - base;
-        } else {
-            frameFirst = mesh.frameZero();
-            frameSecond = frameFirst;
-            frameBlend = 0f;
-        }
-        // OBJ wings are a single static pose and MD5 wings carry a baked cloth
-        // clip. Both get the same Black Dark Wings flutter on top: the whole
-        // sheet sweeps fore/aft around the vertical axis at the spine, with a
-        // soft bend at the tip. On MD5 wings the clip keeps its own flap, so
-        // the authored motion stays and every catalog wing reads the same.
-        WingSwing swing = WingSwing.at(mesh, state.ageInTicks / 20f);
-        pose.pushPose();
-        model.body.translateAndRotate(pose);
-        // The catalog roots sit high on the shoulder blades and the meshes are
-        // authored small; drop every pair and grow it by the same factor.
-        boolean wichtigerWings = entry.modelPaths().stream()
-                .anyMatch(path -> path != null && path.endsWith("/wichtiger.obj"));
-        float headClearance = wichtigerWings ? WICHTIGER_WING_DROP : 0f;
-        pose.translate(entry.translationX(),
-                entry.translationY() + WING_OFFSET_Y + 1.1f / 16f + headClearance,
-                entry.translationZ() + WING_OFFSET_Z);
-        float wingScale = entry.scale() * 1.25f;
-        pose.scale(wingScale, wingScale, wingScale);
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
-            // One scratch buffer per wing, reused for every triangle, so the
-            // per-frame swing does not allocate a Vertex/Vector3f per corner.
-            float[] scratch = new float[9];
-            int count = frameFirst.size();
-            for (int i = 0; i < count; i++) {
-                Triangle triangle = frameFirst.get(i);
-                // Both frames of one clip share topology, so the same index is
-                // the same corner in the next frame.
-                Triangle next = frameSecond.size() == count ? frameSecond.get(i) : triangle;
-                // The source assets contain a single half-wing. Draw the
-                // authored half and its mirror image so both wings exist and
-                // read correctly from either side.
-                emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend,
-                        entry.flipUVs(), false, md5, swing, scratch);
-                emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend,
-                        entry.flipUVs(), true, md5, swing, scratch);
-            }
-        });
-        pose.popPose();
-    }
+   private static boolean isGlasses(String name) {
+      if (name == null) {
+         return false;
+      } else {
+         String lower = name.toLowerCase(Locale.ROOT);
+         return lower.contains("glasses")
+            || lower.contains("sunglasses")
+            || lower.contains("shades")
+            || lower.contains("goggles")
+            || lower.contains("goggle")
+            || lower.contains("eyewear");
+      }
+   }
 
-    private static void emitWingTriangle(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                         Triangle triangle, Triangle next, float blend, boolean flipUVs,
-                                         boolean mirror, boolean md5, WingSwing swing, float[] scratch) {
-        wingPoint(scratch, 0, triangle.first(), next.first(), blend, md5, swing, mirror);
-        wingPoint(scratch, 3, triangle.second(), next.second(), blend, md5, swing, mirror);
-        wingPoint(scratch, 6, triangle.third(), next.third(), blend, md5, swing, mirror);
-        if (mirror) {
-            // Mirroring across the player's X axis reverses the winding, so
-            // swap the last two corners to keep the reflected half facing out.
-            swapPoints(scratch, 3, 6);
-        }
-        float ax = scratch[0];
-        float ay = scratch[1];
-        float az = scratch[2];
-        float bx = scratch[3];
-        float by = scratch[4];
-        float bz = scratch[5];
-        float cx = scratch[6];
-        float cy = scratch[7];
-        float cz = scratch[8];
-        float abx = bx - ax;
-        float aby = by - ay;
-        float abz = bz - az;
-        float acx = cx - ax;
-        float acy = cy - ay;
-        float acz = cz - az;
-        float nx = aby * acz - abz * acy;
-        float ny = abz * acx - abx * acz;
-        float nz = abx * acy - aby * acx;
-        float lengthSquared = nx * nx + ny * ny + nz * nz;
-        if (lengthSquared < 1.0e-8f) {
-            nx = 0f;
-            ny = 1f;
-            nz = 0f;
-        } else {
-            float length = (float) Math.sqrt(lengthSquared);
-            nx /= length;
-            ny /= length;
-            nz /= length;
-        }
-        Vertex secondUv = mirror ? triangle.third() : triangle.second();
-        Vertex thirdUv = mirror ? triangle.second() : triangle.third();
-        // Draw both sides so round/thin wing meshes are visible from either
-        // direction instead of appearing backwards from one side.
-        vertex(consumer, pose, light, ax, ay, az, triangle.first().u(), triangle.first().v(),
-                nx, ny, nz, flipUVs);
-        vertex(consumer, pose, light, bx, by, bz, secondUv.u(), secondUv.v(),
-                nx, ny, nz, flipUVs);
-        vertex(consumer, pose, light, cx, cy, cz, thirdUv.u(), thirdUv.v(),
-                nx, ny, nz, flipUVs);
-        vertex(consumer, pose, light, cx, cy, cz, thirdUv.u(), thirdUv.v(),
-                nx, ny, nz, flipUVs);
+   private static ModelPart attachment(String type, PlayerModel model) {
+      return switch (type) {
+         case "HAT", "BANDANA", "EARS", "NOSE", "MOUTH", "EYES", "MASK", "INSIDER_NAMETAG_ICON", "BLC_NAMETAG_ICON", "INSIDER_NAMETAG_BORDER" -> model.head;
+         case "BOW", "SHIELD", "ARM_BAND" -> model.rightArm;
+         default -> model.body;
+      };
+   }
 
-        vertex(consumer, pose, light, ax, ay, az, triangle.first().u(), triangle.first().v(),
-                -nx, -ny, -nz, flipUVs);
-        vertex(consumer, pose, light, cx, cy, cz, thirdUv.u(), thirdUv.v(),
-                -nx, -ny, -nz, flipUVs);
-        vertex(consumer, pose, light, bx, by, bz, secondUv.u(), secondUv.v(),
-                -nx, -ny, -nz, flipUVs);
-        vertex(consumer, pose, light, bx, by, bz, secondUv.u(), secondUv.v(),
-                -nx, -ny, -nz, flipUVs);
-    }
+   private static void renderWings(
+      CosmeticCatalog.Entry entry,
+      CatalogCosmeticRenderer.Mesh mesh,
+      PlayerModel model,
+      PoseStack pose,
+      SubmitNodeCollector collector,
+      int light,
+      Identifier texture,
+      AvatarRenderState state
+   ) {
+      boolean moving = isMoving(state);
+      float speed = moving ? 14.0F : 6.5F;
+      boolean md5 = mesh.md5();
+      List<CatalogCosmeticRenderer.Triangle> frameFirst;
+      List<CatalogCosmeticRenderer.Triangle> frameSecond;
+      float frameBlend;
+      if (md5 && mesh.animated()) {
+         float position = animationPosition(mesh, state.ageInTicks / 20.0F * speed);
+         int base = (int)Math.floor((double)position);
+         frameFirst = mesh.frame(base);
+         frameSecond = mesh.frame(base + 1);
+         frameBlend = position - (float)base;
+      } else {
+         frameFirst = mesh.frameZero();
+         frameSecond = frameFirst;
+         frameBlend = 0.0F;
+      }
 
-    /**
-     * Converts one authored wing corner to player space, applies the shared
-     * flutter and mirrors/shifts it for the requested half. Everything stays
-     * in primitives so a crowd of animated wings does not churn the heap.
-     */
-    private static void wingPoint(float[] out, int offset, Vertex vertex, Vertex next, float blend,
-                                  boolean md5, WingSwing swing, boolean mirror) {
-        // Blend the two neighbouring animation frames before any conversion;
-        // the mapping to player space is linear, so order does not matter.
-        float x = vertex.x() + (next.x() - vertex.x()) * blend;
-        float y = vertex.y() + (next.y() - vertex.y()) * blend;
-        float z = vertex.z() + (next.z() - vertex.z()) * blend;
-        // MD5 assets use the Doom 3 convention (Z up, Y forward), so a wing's
-        // vertical axis is Z and its thin depth axis is Y. OBJ assets are
-        // authored Y up with Z as the thickness axis.
-        float px = x;
-        float py = md5 ? -z : -y;
-        float pz = md5 ? y : z;
-        if (swing != null) {
-            float span = swing.tipX() - swing.rootX();
-            float frac = Math.max(0f, Math.min(1f, (px - swing.rootX()) / span));
-            // The reference rest pose is a constant yaw on the inner bone. A
-            // rotation about the vertical line through rootX leaves that hinge
-            // itself fixed, so the base can be uniform: it angles the whole
-            // sheet back without letting the root slide into the torso.
-            // The flutter is ramped on top, from zero at the hinge to its full
-            // value at the crease, then the outer bend; smoothstep keeps the
-            // slope continuous where the two segments meet.
-            float flutter;
-            if (frac <= WING_INNER_SPLIT) {
-                float t = frac / WING_INNER_SPLIT;
-                flutter = swing.inner() * (t * t * (3f - 2f * t));
-            } else {
-                float t = (frac - WING_INNER_SPLIT) / (1f - WING_INNER_SPLIT);
-                flutter = swing.inner() + swing.outer() * (t * t * (3f - 2f * t));
-            }
-            float yaw = swing.base() + flutter;
-            float cos = (float) Math.cos(yaw);
-            float sin = (float) Math.sin(yaw);
-            float dx = px - swing.rootX();
-            px = swing.rootX() + dx * cos + pz * sin;
-            pz = -dx * sin + pz * cos;
-        }
-        if (mirror) {
-            px = -px;
-        }
-        // Draw both halves towards the spine by WING_SPREAD so the pair reads
-        // as one set of wings instead of two sheets with a gap between them.
-        if (Math.abs(px) > 1.0e-5f) {
-            px += Math.signum(px) * WING_SPREAD;
-        }
-        out[offset] = px;
-        out[offset + 1] = py;
-        out[offset + 2] = pz;
-    }
+      CatalogCosmeticRenderer.WingSwing swing = CatalogCosmeticRenderer.WingSwing.at(mesh, state.ageInTicks / 20.0F);
+      pose.pushPose();
+      model.body.translateAndRotate(pose);
+      boolean wichtigerWings = entry.modelPaths().stream().anyMatch(path -> path != null && path.endsWith("/wichtiger.obj"));
+      float headClearance = wichtigerWings ? 0.25F : 0.0F;
+      pose.translate(entry.translationX(), entry.translationY() + 0.11875F + 0.06875F + headClearance, entry.translationZ() + 0.18125F);
+      float wingScale = entry.scale() * 1.25F;
+      pose.scale(wingScale, wingScale, wingScale);
+      collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
+         float[] scratch = new float[9];
+         int count = frameFirst.size();
 
-    private static void swapPoints(float[] points, int first, int second) {
-        for (int i = 0; i < 3; i++) {
-            float value = points[first + i];
-            points[first + i] = points[second + i];
-            points[second + i] = value;
-        }
-    }
+         for (int i = 0; i < count; i++) {
+            CatalogCosmeticRenderer.Triangle triangle = frameFirst.get(i);
+            CatalogCosmeticRenderer.Triangle next = frameSecond.size() == count ? frameSecond.get(i) : triangle;
+            emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend, entry.flipUVs(), false, md5, swing, scratch);
+            emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend, entry.flipUVs(), true, md5, swing, scratch);
+         }
+      });
+      pose.popPose();
+   }
 
-    // ------------------------------------------------------------------
-    // MD5 capes (Wavey-Capes-style cloth animation)
-    // ------------------------------------------------------------------
+   private static void emitWingTriangle(
+      VertexConsumer consumer,
+      Pose pose,
+      int light,
+      CatalogCosmeticRenderer.Triangle triangle,
+      CatalogCosmeticRenderer.Triangle next,
+      float blend,
+      boolean flipUVs,
+      boolean mirror,
+      boolean md5,
+      CatalogCosmeticRenderer.WingSwing swing,
+      float[] scratch
+   ) {
+      wingPoint(scratch, 0, triangle.first(), next.first(), blend, md5, swing, mirror);
+      wingPoint(scratch, 3, triangle.second(), next.second(), blend, md5, swing, mirror);
+      wingPoint(scratch, 6, triangle.third(), next.third(), blend, md5, swing, mirror);
+      if (mirror) {
+         swapPoints(scratch, 3, 6);
+      }
 
-    private static void renderMd5Cape(CosmeticCatalog.Entry entry, Mesh mesh, PlayerModel model, PoseStack pose,
-                                      SubmitNodeCollector collector, int light, Identifier texture,
-                                      AvatarRenderState state) {
-        boolean moving = isMoving(state);
-        float speed = moving ? CAPE_MOVING_SPEED : CAPE_IDLE_SPEED;
-        float blend = moving ? 1f : CAPE_IDLE_BLEND;
-        List<Triangle> rest = mesh.frameZero();
-        // Wings already interpolate neighbouring MD5 frames. Doing the same for
-        // capes removes the visible stepping that made catalog capes look as if
-        // they were not animated at all at low frame rates.
-        float position = animationPosition(mesh, state.ageInTicks / 20f * speed);
-        int base = (int) Math.floor(position);
-        List<Triangle> animated = mesh.frame(base);
-        List<Triangle> next = mesh.frame(base + 1);
-        float frameBlend = position - base;
-        CapePivot pivot = mesh.capePivot();
-        pose.pushPose();
-        model.body.translateAndRotate(pose);
-        pose.scale(entry.scale(), entry.scale(), entry.scale());
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
+      float ax = scratch[0];
+      float ay = scratch[1];
+      float az = scratch[2];
+      float bx = scratch[3];
+      float by = scratch[4];
+      float bz = scratch[5];
+      float cx = scratch[6];
+      float cy = scratch[7];
+      float cz = scratch[8];
+      float abx = bx - ax;
+      float aby = by - ay;
+      float abz = bz - az;
+      float acx = cx - ax;
+      float acy = cy - ay;
+      float acz = cz - az;
+      float nx = aby * acz - abz * acy;
+      float ny = abz * acx - abx * acz;
+      float nz = abx * acy - aby * acx;
+      float lengthSquared = nx * nx + ny * ny + nz * nz;
+      if (lengthSquared < 1.0E-8F) {
+         nx = 0.0F;
+         ny = 1.0F;
+         nz = 0.0F;
+      } else {
+         float length = (float)Math.sqrt((double)lengthSquared);
+         nx /= length;
+         ny /= length;
+         nz /= length;
+      }
+
+      CatalogCosmeticRenderer.Vertex secondUv = mirror ? triangle.third() : triangle.second();
+      CatalogCosmeticRenderer.Vertex thirdUv = mirror ? triangle.second() : triangle.third();
+      vertex(consumer, pose, light, ax, ay, az, triangle.first().u(), triangle.first().v(), nx, ny, nz, flipUVs);
+      vertex(consumer, pose, light, bx, by, bz, secondUv.u(), secondUv.v(), nx, ny, nz, flipUVs);
+      vertex(consumer, pose, light, cx, cy, cz, thirdUv.u(), thirdUv.v(), nx, ny, nz, flipUVs);
+      vertex(consumer, pose, light, cx, cy, cz, thirdUv.u(), thirdUv.v(), nx, ny, nz, flipUVs);
+      vertex(consumer, pose, light, ax, ay, az, triangle.first().u(), triangle.first().v(), -nx, -ny, -nz, flipUVs);
+      vertex(consumer, pose, light, cx, cy, cz, thirdUv.u(), thirdUv.v(), -nx, -ny, -nz, flipUVs);
+      vertex(consumer, pose, light, bx, by, bz, secondUv.u(), secondUv.v(), -nx, -ny, -nz, flipUVs);
+      vertex(consumer, pose, light, bx, by, bz, secondUv.u(), secondUv.v(), -nx, -ny, -nz, flipUVs);
+   }
+
+   private static void wingPoint(
+      float[] out,
+      int offset,
+      CatalogCosmeticRenderer.Vertex vertex,
+      CatalogCosmeticRenderer.Vertex next,
+      float blend,
+      boolean md5,
+      CatalogCosmeticRenderer.WingSwing swing,
+      boolean mirror
+   ) {
+      float x = vertex.x() + (next.x() - vertex.x()) * blend;
+      float y = vertex.y() + (next.y() - vertex.y()) * blend;
+      float z = vertex.z() + (next.z() - vertex.z()) * blend;
+      float px = x;
+      float py = md5 ? -z : -y;
+      float pz = md5 ? y : z;
+      if (swing != null) {
+         float span = swing.tipX() - swing.rootX();
+         float frac = Math.max(0.0F, Math.min(1.0F, (x - swing.rootX()) / span));
+         float flutter;
+         if (frac <= 0.4F) {
+            float t = frac / 0.4F;
+            flutter = swing.inner() * t * t * (3.0F - 2.0F * t);
+         } else {
+            float t = (frac - 0.4F) / 0.6F;
+            flutter = swing.inner() + swing.outer() * t * t * (3.0F - 2.0F * t);
+         }
+
+         float yaw = swing.base() + flutter;
+         float cos = (float)Math.cos((double)yaw);
+         float sin = (float)Math.sin((double)yaw);
+         float dx = x - swing.rootX();
+         px = swing.rootX() + dx * cos + pz * sin;
+         pz = -dx * sin + pz * cos;
+      }
+
+      if (mirror) {
+         px = -px;
+      }
+
+      if (Math.abs(px) > 1.0E-5F) {
+         px += Math.signum(px) * -1.0F;
+      }
+
+      out[offset] = px;
+      out[offset + 1] = py;
+      out[offset + 2] = pz;
+   }
+
+   private static void swapPoints(float[] points, int first, int second) {
+      for (int i = 0; i < 3; i++) {
+         float value = points[first + i];
+         points[first + i] = points[second + i];
+         points[second + i] = value;
+      }
+   }
+
+   private static void renderMd5Cape(
+      CosmeticCatalog.Entry entry,
+      CatalogCosmeticRenderer.Mesh mesh,
+      PlayerModel model,
+      PoseStack pose,
+      SubmitNodeCollector collector,
+      int light,
+      Identifier texture,
+      AvatarRenderState state
+   ) {
+      boolean moving = isMoving(state);
+      float speed = moving ? 24.0F : 9.0F;
+      float blend = moving ? 1.0F : 0.55F;
+      List<CatalogCosmeticRenderer.Triangle> rest = mesh.frameZero();
+      float position = animationPosition(mesh, state.ageInTicks / 20.0F * speed);
+      int base = (int)Math.floor((double)position);
+      List<CatalogCosmeticRenderer.Triangle> animated = mesh.frame(base);
+      List<CatalogCosmeticRenderer.Triangle> next = mesh.frame(base + 1);
+      float frameBlend = position - (float)base;
+      CatalogCosmeticRenderer.CapePivot pivot = mesh.capePivot();
+      pose.pushPose();
+      model.body.translateAndRotate(pose);
+      pose.scale(entry.scale(), entry.scale(), entry.scale());
+      collector.submitCustomGeometry(
+         pose,
+         RenderTypes.entityCutout(texture),
+         (matrix, vertices) -> {
             int count = Math.min(rest.size(), animated.size());
+
             for (int i = 0; i < count; i++) {
-                Triangle a = rest.get(i);
-                Triangle b = animated.get(i);
-                Triangle c = next.size() == count ? next.get(i) : b;
-                emitCapeTriangle(vertices, matrix, light,
-                        blend(a.first(), blend(b.first(), c.first(), frameBlend), blend),
-                        blend(a.second(), blend(b.second(), c.second(), frameBlend), blend),
-                        blend(a.third(), blend(b.third(), c.third(), frameBlend), blend),
-                        pivot);
+               CatalogCosmeticRenderer.Triangle a = rest.get(i);
+               CatalogCosmeticRenderer.Triangle b = animated.get(i);
+               CatalogCosmeticRenderer.Triangle c = next.size() == count ? next.get(i) : b;
+               emitCapeTriangle(
+                  vertices,
+                  matrix,
+                  light,
+                  blend(a.first(), blend(b.first(), c.first(), frameBlend), blend),
+                  blend(a.second(), blend(b.second(), c.second(), frameBlend), blend),
+                  blend(a.third(), blend(b.third(), c.third(), frameBlend), blend),
+                  pivot
+               );
             }
-        });
-        pose.popPose();
-    }
+         }
+      );
+      pose.popPose();
+   }
 
-    private static void emitCapeTriangle(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                         Vertex first, Vertex second, Vertex third, CapePivot pivot) {
-        Vertex a = capeVertex(first, pivot);
-        Vertex b = capeVertex(second, pivot);
-        Vertex c = capeVertex(third, pivot);
-        Vector3f normal = normal(a, b, c);
-        vertex(consumer, pose, light, a, normal, false);
-        vertex(consumer, pose, light, b, normal, false);
-        vertex(consumer, pose, light, c, normal, false);
-        vertex(consumer, pose, light, c, normal, false);
-    }
+   private static void emitCapeTriangle(
+      VertexConsumer consumer,
+      Pose pose,
+      int light,
+      CatalogCosmeticRenderer.Vertex first,
+      CatalogCosmeticRenderer.Vertex second,
+      CatalogCosmeticRenderer.Vertex third,
+      CatalogCosmeticRenderer.CapePivot pivot
+   ) {
+      CatalogCosmeticRenderer.Vertex a = capeVertex(first, pivot);
+      CatalogCosmeticRenderer.Vertex b = capeVertex(second, pivot);
+      CatalogCosmeticRenderer.Vertex c = capeVertex(third, pivot);
+      Vector3f normal = normal(a, b, c);
+      vertex(consumer, pose, light, a, normal, false);
+      vertex(consumer, pose, light, b, normal, false);
+      vertex(consumer, pose, light, c, normal, false);
+      vertex(consumer, pose, light, c, normal, false);
+   }
 
-    /**
-     * Maps an MD5 cape vertex from cloth space (Y is the swing direction, Z
-     * runs down the cloth) into player space: the attachment edge ends up at
-     * the neck, the cloth hangs down (+Y) and swings behind the body (+Z).
-     */
-    private static Vertex capeVertex(Vertex vertex, CapePivot pivot) {
-        return new Vertex(new Vector3f(
-                vertex.x(),
-                pivot.pivotZ() - vertex.z(),
-                vertex.y() - pivot.pivotY() + 3f), vertex.u(), vertex.v());
-    }
+   private static CatalogCosmeticRenderer.Vertex capeVertex(CatalogCosmeticRenderer.Vertex vertex, CatalogCosmeticRenderer.CapePivot pivot) {
+      return new CatalogCosmeticRenderer.Vertex(
+         new Vector3f(vertex.x(), pivot.pivotZ() - vertex.z(), vertex.y() - pivot.pivotY() + 3.0F), vertex.u(), vertex.v()
+      );
+   }
 
-    private static Vertex blend(Vertex rest, Vertex animated, float amount) {
-        if (amount >= 1f) {
-            return animated;
-        }
-        return new Vertex(new Vector3f(
-                rest.x() + (animated.x() - rest.x()) * amount,
-                rest.y() + (animated.y() - rest.y()) * amount,
-                rest.z() + (animated.z() - rest.z()) * amount),
-                animated.u(), animated.v());
-    }
+   private static CatalogCosmeticRenderer.Vertex blend(CatalogCosmeticRenderer.Vertex rest, CatalogCosmeticRenderer.Vertex animated, float amount) {
+      return amount >= 1.0F
+         ? animated
+         : new CatalogCosmeticRenderer.Vertex(
+            new Vector3f(
+               rest.x() + (animated.x() - rest.x()) * amount, rest.y() + (animated.y() - rest.y()) * amount, rest.z() + (animated.z() - rest.z()) * amount
+            ),
+            animated.u(),
+            animated.v()
+         );
+   }
 
-    // ------------------------------------------------------------------
-    // Model-less capes (procedural wavey strip)
-    // ------------------------------------------------------------------
+   private static void renderWaveyCape(
+      CosmeticCatalog.Entry entry, PlayerModel model, PoseStack pose, SubmitNodeCollector collector, int light, Identifier texture, AvatarRenderState state
+   ) {
+      CapeSettings settings = CosmeticLayers.capeSettings(state);
+      float[][] rows = CosmeticLayers.capeRows(state, settings == null ? CapeSettings.DEFAULT : settings);
+      float[] rowX = rows[0];
+      float[] rowY = rows[1];
+      float[] rowZ = rows[2];
+      float[] normalY = new float[17];
+      float[] normalZ = new float[17];
 
-    private static void renderWaveyCape(CosmeticCatalog.Entry entry, PlayerModel model, PoseStack pose,
-                                        SubmitNodeCollector collector, int light, Identifier texture,
-                                        AvatarRenderState state) {
-        CapeSettings settings = CosmeticLayers.capeSettings(state);
-        float[][] rows = CosmeticLayers.capeRows(state,
-                settings == null ? CapeSettings.DEFAULT : settings);
-        float[] rowX = rows[0];
-        float[] rowY = rows[1];
-        float[] rowZ = rows[2];
-        float[] normalY = new float[CAPE_ROWS + 1];
-        float[] normalZ = new float[CAPE_ROWS + 1];
+      for (int i = 0; i <= 16; i++) {
+         int before = Math.max(0, i - 1);
+         int after = Math.min(16, i + 1);
+         float ny = -(rowZ[after] - rowZ[before]);
+         float nz = rowY[after] - rowY[before];
+         float length = Math.max(1.0E-4F, (float)Math.sqrt((double)(ny * ny + nz * nz)));
+         normalY[i] = ny / length;
+         normalZ[i] = nz / length;
+      }
 
-        for (int i = 0; i <= CAPE_ROWS; i++) {
-            int before = Math.max(0, i - 1);
-            int after = Math.min(CAPE_ROWS, i + 1);
-            float ny = -(rowZ[after] - rowZ[before]);
-            float nz = rowY[after] - rowY[before];
-            float length = Math.max(1.0e-4f, (float) Math.sqrt(ny * ny + nz * nz));
-            normalY[i] = ny / length;
-            normalZ[i] = nz / length;
-        }
+      boolean legacyGif = AnimatedCapeTextures.catalogGif(entry.texturePath()) != null;
+      CatalogCapeAnimations.Clip clip = legacyGif ? null : CatalogCapeAnimations.clip(entry.texturePath());
+      CatalogCosmeticRenderer.CapeUv uv = legacyGif ? ANIMATED_GIF_UV : capeUv(entry);
+      float frameV0 = uv.v0();
+      float frameV1 = uv.v1();
+      if (clip != null) {
+         int frame = CatalogCapeAnimations.frame(clip);
+         frameV0 = CatalogCapeAnimations.sheetV(clip, frame, frameV0);
+         frameV1 = CatalogCapeAnimations.sheetV(clip, frame, frameV1);
+      }
 
-        CapeUv uv = capeUv(entry);
-        pose.pushPose();
-        model.body.translateAndRotate(pose);
-        // The torso back surface is two pixels behind the model origin. Anchor
-        // the sheet there so it lies on the back instead of floating away; the
-        // old 4.2 px offset plus the wind bend lifted it off the shoulders.
-        pose.translate(0f, 0f, 2f / 16f);
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, consumer) -> {
-            final float left = -5f / 16f;
-            final float right = 5f / 16f;
-            for (int i = 0; i < CAPE_ROWS; i++) {
-                float t0 = (float) i / CAPE_ROWS;
-                float t1 = (float) (i + 1) / CAPE_ROWS;
-                float vTop = uv.v0() + (uv.v1() - uv.v0()) * t0;
-                float vBottom = uv.v0() + (uv.v1() - uv.v0()) * t1;
+      float rowV0 = frameV0;
+      float rowVSpan = frameV1 - frameV0;
+      pose.pushPose();
+      model.body.translateAndRotate(pose);
+      pose.translate(0.0F, 0.0F, 0.2125F);
+      collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, consumer) -> {
+         float left = -0.3125F;
+         float right = 0.3125F;
+         float thickness = 0.0625F;
 
-                // U runs opposite to X so the artwork reads from behind. The
-                // winding is left->right here to match the +Z cloth normal;
-                // the earlier right->left quad had the normal and the triangle
-                // facing opposite ways, which showed up as lit corners.
-                capeVertex(consumer, matrix, light, left + rowX[i], rowY[i], rowZ[i],
-                        uv.u1(), vTop, normalY[i], normalZ[i]);
-                capeVertex(consumer, matrix, light, right + rowX[i], rowY[i], rowZ[i],
-                        uv.u0(), vTop, normalY[i], normalZ[i]);
-                capeVertex(consumer, matrix, light, right + rowX[i + 1], rowY[i + 1], rowZ[i + 1],
-                        uv.u0(), vBottom, normalY[i + 1], normalZ[i + 1]);
-                capeVertex(consumer, matrix, light, left + rowX[i + 1], rowY[i + 1], rowZ[i + 1],
-                        uv.u1(), vBottom, normalY[i + 1], normalZ[i + 1]);
-
-                // Two-sided flat cloth: no thickness slab, no side strips and
-                // no caps. Those were the little hard "Dinger" at the edges.
-                capeVertex(consumer, matrix, light, right + rowX[i], rowY[i], rowZ[i],
-                        uv.u0(), vTop, -normalY[i], -normalZ[i]);
-                capeVertex(consumer, matrix, light, left + rowX[i], rowY[i], rowZ[i],
-                        uv.u1(), vTop, -normalY[i], -normalZ[i]);
-                capeVertex(consumer, matrix, light, left + rowX[i + 1], rowY[i + 1], rowZ[i + 1],
-                        uv.u1(), vBottom, -normalY[i + 1], -normalZ[i + 1]);
-                capeVertex(consumer, matrix, light, right + rowX[i + 1], rowY[i + 1], rowZ[i + 1],
-                        uv.u0(), vBottom, -normalY[i + 1], -normalZ[i + 1]);
+         for (int i = 0; i < 16; i++) {
+            float t0 = (float)i / 16.0F;
+            float t1 = (float)(i + 1) / 16.0F;
+            float vTop = rowV0 + rowVSpan * t0;
+            float vBottom = rowV0 + rowVSpan * t1;
+            float lx0 = -0.3125F + rowX[i];
+            float rx0 = 0.3125F + rowX[i];
+            float lx1 = -0.3125F + rowX[i + 1];
+            float rx1 = 0.3125F + rowX[i + 1];
+            float ny0 = normalY[i];
+            float nz0 = normalZ[i];
+            float ny1 = normalY[i + 1];
+            float nz1 = normalZ[i + 1];
+            float oy0 = rowY[i];
+            float oy1 = rowY[i + 1];
+            float oz0 = rowZ[i];
+            float oz1 = rowZ[i + 1];
+            float iy0 = oy0 - ny0 * 0.0625F;
+            float iy1 = oy1 - ny1 * 0.0625F;
+            float iz0 = oz0 - nz0 * 0.0625F;
+            float iz1 = oz1 - nz1 * 0.0625F;
+            capeVertex(consumer, matrix, light, lx0, oy0, oz0, uv.u1(), vTop, ny0, nz0);
+            capeVertex(consumer, matrix, light, rx0, oy0, oz0, uv.u0(), vTop, ny0, nz0);
+            capeVertex(consumer, matrix, light, rx1, oy1, oz1, uv.u0(), vBottom, ny1, nz1);
+            capeVertex(consumer, matrix, light, lx1, oy1, oz1, uv.u1(), vBottom, ny1, nz1);
+            capeVertex(consumer, matrix, light, rx0, iy0, iz0, uv.u0(), vTop, -ny0, -nz0);
+            capeVertex(consumer, matrix, light, lx0, iy0, iz0, uv.u1(), vTop, -ny0, -nz0);
+            capeVertex(consumer, matrix, light, lx1, iy1, iz1, uv.u1(), vBottom, -ny1, -nz1);
+            capeVertex(consumer, matrix, light, rx1, iy1, iz1, uv.u0(), vBottom, -ny1, -nz1);
+            capeVertex(consumer, matrix, light, lx0, iy0, iz0, uv.u1(), vTop, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, lx0, oy0, oz0, uv.u1(), vTop, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, lx1, oy1, oz1, uv.u1(), vBottom, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, lx1, iy1, iz1, uv.u1(), vBottom, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx0, iy0, iz0, uv.u0(), vTop, 1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx1, iy1, iz1, uv.u0(), vBottom, 1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx1, oy1, oz1, uv.u0(), vBottom, 1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx0, oy0, oz0, uv.u0(), vTop, 1.0F, 0.0F, 0.0F);
+            if (i == 15) {
+               capeVertex(consumer, matrix, light, lx1, iy1, iz1, uv.u1(), vBottom, 0.0F, 1.0F, 0.0F);
+               capeVertex(consumer, matrix, light, lx1, oy1, oz1, uv.u1(), vBottom, 0.0F, 1.0F, 0.0F);
+               capeVertex(consumer, matrix, light, rx1, oy1, oz1, uv.u0(), vBottom, 0.0F, 1.0F, 0.0F);
+               capeVertex(consumer, matrix, light, rx1, iy1, iz1, uv.u0(), vBottom, 0.0F, 1.0F, 0.0F);
             }
-        });
-        pose.popPose();
-    }
 
-    private static float clamp01(float value) {
-        return Math.max(0f, Math.min(1f, value));
-    }
+            if (i == 0) {
+               capeVertex(consumer, matrix, light, lx0, iy0, iz0, uv.u1(), vTop, 0.0F, -1.0F, 0.0F);
+               capeVertex(consumer, matrix, light, rx0, iy0, iz0, uv.u0(), vTop, 0.0F, -1.0F, 0.0F);
+               capeVertex(consumer, matrix, light, rx0, oy0, oz0, uv.u0(), vTop, 0.0F, -1.0F, 0.0F);
+               capeVertex(consumer, matrix, light, lx0, oy0, oz0, uv.u1(), vTop, 0.0F, -1.0F, 0.0F);
+            }
+         }
+      });
+      pose.popPose();
+   }
 
-    private static void capeVertex(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                   float x, float y, float z, float u, float v, float ny, float nz) {
-        capeVertex(consumer, pose, light, x, y, z, u, v, 0f, ny, nz);
-    }
+   private static float clamp01(float value) {
+      return Math.max(0.0F, Math.min(1.0F, value));
+   }
 
-    private static void capeVertex(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                   float x, float y, float z, float u, float v,
-                                   float nx, float ny, float nz) {
-        consumer.addVertex(pose, x, y, z)
-                .setColor(255, 255, 255, 255)
-                .setUv(u, v)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light)
-                .setNormal(pose, nx, ny, nz);
-    }
+   private static void capeVertex(VertexConsumer consumer, Pose pose, int light, float x, float y, float z, float u, float v, float ny, float nz) {
+      capeVertex(consumer, pose, light, x, y, z, u, v, 0.0F, ny, nz);
+   }
 
-    private static CapeUv capeUv(CosmeticCatalog.Entry entry) {
-        return CAPE_UVS.computeIfAbsent(entry.texturePath(), ignored -> readCapeUv(entry));
-    }
+   private static void capeVertex(VertexConsumer consumer, Pose pose, int light, float x, float y, float z, float u, float v, float nx, float ny, float nz) {
+      consumer.addVertex(pose, x, y, z)
+         .setColor(255, 255, 255, 255)
+         .setUv(u, v)
+         .setOverlay(OverlayTexture.NO_OVERLAY)
+         .setLight(light)
+         .setNormal(pose, nx, ny, nz);
+   }
 
-    /**
-     * The outer face of a cape's artwork as {@code {u0, v0, u1, v1}}: the cell the OneConfig
-     * preview draws as the cloth, with the template's painted frame already peeled off.
-     */
-    static float[] capeUvRect(CosmeticCatalog.Entry entry) {
-        CapeUv uv = capeUv(entry);
-        return new float[]{uv.u0(), uv.v0(), uv.u1(), uv.v1()};
-    }
+   private static CatalogCosmeticRenderer.CapeUv capeUv(CosmeticCatalog.Entry entry) {
+      return CAPE_UVS.computeIfAbsent(entry.texturePath(), ignored -> readCapeUv(entry));
+   }
 
-    private static CapeUv readCapeUv(CosmeticCatalog.Entry entry) {
-        String resource = RESOURCE_ROOT + entry.texturePath();
-        try (InputStream stream = CatalogCosmeticRenderer.class.getResourceAsStream(resource)) {
+   static float[] capeUvRect(CosmeticCatalog.Entry entry) {
+      CatalogCosmeticRenderer.CapeUv uv = capeUv(entry);
+      return new float[]{uv.u0(), uv.v0(), uv.u1(), uv.v1()};
+   }
+
+   private static CatalogCosmeticRenderer.CapeUv readCapeUv(CosmeticCatalog.Entry entry) {
+      String resource = "/assets/octoclient/textures/cosmetics/" + entry.texturePath();
+
+      try {
+         CatalogCosmeticRenderer.CapeUv cellH;
+         try (InputStream stream = ExternalCosmetics.openIfPresent(resource)) {
             if (stream == null) {
-                throw new IOException("Missing cape texture " + resource);
+               throw new IOException("Missing cape texture " + resource);
             }
+
             NativeImage image = NativeImage.read(stream);
+
             try {
-                int width = image.getWidth();
-                int height = image.getHeight();
-                if (width <= 0 || height <= 0) {
-                    throw new IOException("Invalid cape texture dimensions " + resource);
-                }
-                float aspect = (float) width / height;
-                // The standard cape atlas is 44x46 (aspect ~0.956): the outer face
-                // on the left half, the inner face on the right half. Wider sheets
-                // are one continuous design.
-                if (aspect >= 0.90f && aspect <= 1.02f) {
-                    int cellW = Math.max(2, width / 2);
-                    int cellH = Math.max(2, Math.round(height * CAPE_V1));
-                    int[] outer = artworkRect(image, 0, 0, cellW, cellH);
-                    int[] inner = artworkRect(image, cellW, 0, cellW, cellH);
-                    return new CapeUv(
-                            inset(outer[0], width), inset(outer[2], width),
-                            inset(inner[0], width), inset(inner[2], width),
-                            inset(outer[1], height), inset(outer[3], height));
-                }
-                int[] full = artworkRect(image, 0, 0, width, height);
-                return new CapeUv(inset(full[0], width), inset(full[2], width),
-                        inset(full[0], width), inset(full[2], width),
-                        inset(full[1], height), inset(full[3], height));
+               int width = image.getWidth();
+               int height = image.getHeight();
+               if (width <= 0 || height <= 0) {
+                  throw new IOException("Invalid cape texture dimensions " + resource);
+               }
+
+               float aspect = (float)width / (float)height;
+               if (aspect >= 0.9F && aspect <= 1.02F) {
+                  int cellW = Math.max(2, width / 2);
+                  int cellHx = Math.max(2, Math.round((float)height * 0.73913044F));
+                  int[] outer = trimStoreMatte(image, artworkRect(image, 0, 0, cellW, cellHx));
+                  int[] inner = artworkRect(image, cellW, 0, cellW, cellHx);
+                  return new CatalogCosmeticRenderer.CapeUv(
+                     inset(outer[0], width),
+                     inset(outer[2], width),
+                     inset(inner[0], width),
+                     inset(inner[2], width),
+                     inset(outer[1], height),
+                     inset(outer[3], height)
+                  );
+               }
+
+               int[] full = trimStoreMatte(image, artworkRect(image, 0, 0, width, height));
+               cellH = new CatalogCosmeticRenderer.CapeUv(
+                  inset(full[0], width), inset(full[2], width), inset(full[0], width), inset(full[2], width), inset(full[1], height), inset(full[3], height)
+               );
             } finally {
-                image.close();
+               image.close();
             }
-        } catch (IOException | RuntimeException exception) {
-            warn(entry, exception);
-            return new CapeUv(CAPE_OUTER_U0, CAPE_OUTER_U1, CAPE_INNER_U0, CAPE_INNER_U1,
-                    CAPE_V0, CAPE_V1);
-        }
-    }
+         }
 
-    private static float inset(int pixel, int size) {
-        return pixel / (float) size;
-    }
+         return cellH;
+      } catch (RuntimeException | IOException var20) {
+         warn(entry, var20);
+         return new CatalogCosmeticRenderer.CapeUv(0.0F, 0.5F, 0.5F, 1.0F, 0.0F, 0.73913044F);
+      }
+   }
 
-    /**
-     * Bounding box of the artwork inside one cape cell, found by peeling the
-     * uniform frame these sheets are painted with. Template capes used to show
-     * that frame as a wide border along the cloth, and a fixed texel inset could
-     * never fit every design.
-     */
-    private static int[] artworkRect(NativeImage image, int x0, int y0, int w, int h) {
-        int left = x0;
-        int right = x0 + w;
-        int top = y0;
-        int bottom = y0 + h;
-        if (w < 8 || h < 8) {
-            return new int[]{left, top, right, bottom};
-        }
-        int frame = image.getPixel(x0, y0);
-        int minWidth = Math.max(4, w / 2);
-        int minHeight = Math.max(4, h / 2);
-        boolean peeled = true;
-        while (peeled) {
+   private static float inset(int pixel, int size) {
+      return (float)pixel / (float)size;
+   }
+
+   private static int[] artworkRect(NativeImage image, int x0, int y0, int w, int h) {
+      int left = x0;
+      int right = x0 + w;
+      int top = y0;
+      int bottom = y0 + h;
+      if (w >= 8 && h >= 8) {
+         int frame = image.getPixel(x0, y0);
+         int minWidth = Math.max(4, w / 2);
+         int minHeight = Math.max(4, h / 2);
+         boolean peeled = true;
+
+         while (peeled) {
             peeled = false;
             if (right - left > minWidth && lineIsFrame(image, left, top, bottom, frame, true)) {
-                left++;
-                peeled = true;
+               left++;
+               peeled = true;
             }
-            if (right - left > minWidth && lineIsFrame(image, right - 1, top, bottom, frame, true)) {
-                right--;
-                peeled = true;
-            }
-            if (bottom - top > minHeight && lineIsFrame(image, top, left, right, frame, false)) {
-                top++;
-                peeled = true;
-            }
-            if (bottom - top > minHeight && lineIsFrame(image, bottom - 1, left, right, frame, false)) {
-                bottom--;
-                peeled = true;
-            }
-        }
-        return new int[]{left, top, right, bottom};
-    }
 
-    private static boolean lineIsFrame(NativeImage image, int fixed, int from, int to, int frame, boolean column) {
-        int samples = Math.min(48, to - from);
-        if (samples <= 0) {
-            return false;
-        }
-        int step = Math.max(1, (to - from) / samples);
-        int matching = 0;
-        int total = 0;
-        for (int i = from; i < to; i += step) {
+            if (right - left > minWidth && lineIsFrame(image, right - 1, top, bottom, frame, true)) {
+               right--;
+               peeled = true;
+            }
+
+            if (bottom - top > minHeight && lineIsFrame(image, top, left, right, frame, false)) {
+               top++;
+               peeled = true;
+            }
+
+            if (bottom - top > minHeight && lineIsFrame(image, bottom - 1, left, right, frame, false)) {
+               bottom--;
+               peeled = true;
+            }
+         }
+
+         return new int[]{left, top, right, bottom};
+      } else {
+         return new int[]{x0, y0, right, bottom};
+      }
+   }
+
+   private static int[] trimStoreMatte(NativeImage image, int[] rect) {
+      int left = rect[0];
+      int top = rect[1];
+      int right = rect[2];
+      int bottom = rect[3];
+      int width = right - left;
+      int height = bottom - top;
+      if (width >= 16 && height >= 16) {
+         int maxX = Math.max(3, Math.round((float)width * 0.2F));
+         int maxY = Math.max(3, Math.round((float)height * 0.2F));
+         int topLine = firstThinWhiteRow(image, left, right, top, top + maxY - 1, false);
+         int leftLine = firstThinWhiteRow(image, top, bottom, left, left + maxX - 1, true);
+         int rightLine = firstThinWhiteRow(image, top, bottom, right - 1, right - maxX, true);
+         if (topLine >= 0 && leftLine >= 0 && rightLine >= 0) {
+            int bottomLine = firstThinWhiteRow(image, left, right, bottom - 1, bottom - maxY, false);
+            int newLeft = leftLine + 1;
+            int newTop = topLine + 1;
+            int newRight = rightLine;
+            int newBottom = bottomLine >= 0 ? bottomLine : bottom - 1;
+            if (!((float)(rightLine - newLeft) < (float)width * 0.55F) && !((float)(newBottom - newTop) < (float)height * 0.55F)) {
+               int total = (rightLine - newLeft) * (newBottom - newTop);
+               int white = 0;
+
+               for (int y = newTop; y < newBottom; y++) {
+                  for (int x = newLeft; x < newRight; x++) {
+                     if (nearWhite(image.getPixel(x, y))) {
+                        white++;
+                     }
+                  }
+               }
+
+               return total != 0 && !((float)white > (float)total * 0.45F) ? new int[]{newLeft, newTop, newRight, newBottom} : rect;
+            } else {
+               return rect;
+            }
+         } else {
+            return rect;
+         }
+      } else {
+         return rect;
+      }
+   }
+
+   private static int firstThinWhiteRow(NativeImage image, int from, int to, int start, int end, boolean column) {
+      int step = end >= start ? 1 : -1;
+
+      int line;
+      for (line = start; !lineIsWhite(image, from, to, line, column); line += step) {
+         if (line == end) {
+            return -1;
+         }
+      }
+
+      int runEnd = line;
+
+      while (runEnd != end && lineIsWhite(image, from, to, runEnd + step, column)) {
+         runEnd += step;
+      }
+
+      return Math.abs(runEnd - line) + 1 <= 3 ? runEnd : -1;
+   }
+
+   private static boolean lineIsWhite(NativeImage image, int from, int to, int fixed, boolean column) {
+      int total = to - from;
+      if (total <= 0) {
+         return false;
+      } else {
+         double required = column ? 0.55 : 0.8;
+         int samples = 0;
+         int matching = 0;
+         int step = Math.max(1, total / 96);
+
+         for (int i = from; i < to; i += step) {
+            int color = column ? image.getPixel(fixed, i) : image.getPixel(i, fixed);
+            samples++;
+            if (nearWhite(color)) {
+               matching++;
+            }
+         }
+
+         return samples > 0 && (double)matching >= required * (double)samples;
+      }
+   }
+
+   private static boolean nearWhite(int color) {
+      return (color >> 16 & 0xFF) >= 200 && (color >> 8 & 0xFF) >= 200 && (color & 0xFF) >= 200;
+   }
+
+   private static boolean lineIsFrame(NativeImage image, int fixed, int from, int to, int frame, boolean column) {
+      int samples = Math.min(48, to - from);
+      if (samples <= 0) {
+         return false;
+      } else {
+         int step = Math.max(1, (to - from) / samples);
+         int matching = 0;
+         int total = 0;
+
+         for (int i = from; i < to; i += step) {
             int color = column ? image.getPixel(fixed, i) : image.getPixel(i, fixed);
             total++;
             if (color == 0 || sameColor(color, frame)) {
-                matching++;
+               matching++;
             }
-        }
-        return total > 0 && matching * 10 >= total * 9;
-    }
+         }
 
-    private static boolean sameColor(int a, int b) {
-        if (a == b) {
-            return true;
-        }
-        for (int shift = 0; shift < 32; shift += 8) {
-            if (Math.abs(((a >> shift) & 0xFF) - ((b >> shift) & 0xFF)) > 6) {
-                return false;
+         return total > 0 && matching * 10 >= total * 9;
+      }
+   }
+
+   private static boolean sameColor(int a, int b) {
+      if (a == b) {
+         return true;
+      } else {
+         for (int shift = 0; shift < 32; shift += 8) {
+            if (Math.abs((a >> shift & 0xFF) - (b >> shift & 0xFF)) > 6) {
+               return false;
             }
-        }
-        return true;
-    }
+         }
 
-    private static boolean hasPngSignature(byte[] header) {
-        for (int i = 0; i < PNG_SIGNATURE.length; i++) {
-            if (header[i] != PNG_SIGNATURE[i]) {
-                return false;
-            }
-        }
-        return true;
-    }
+         return true;
+      }
+   }
 
-    // ------------------------------------------------------------------
-    // Fallback planes for catalog entries without a usable model
-    // ------------------------------------------------------------------
+   private static boolean hasPngSignature(byte[] header) {
+      for (int i = 0; i < PNG_SIGNATURE.length; i++) {
+         if (header[i] != PNG_SIGNATURE[i]) {
+            return false;
+         }
+      }
 
-    private static void renderFallback(CosmeticCatalog.Entry entry, PlayerModel model, PoseStack pose,
-                                       SubmitNodeCollector collector, int light, Identifier texture,
-                                       AvatarRenderState state) {
-        String type = entry.type();
-        if (type.equals("WINGS")) {
-            float seconds = state.ageInTicks / 20f;
-            // Same rest sweep as the meshes, mirrored per half so both panels
-            // angle back instead of flapping forward through the torso.
-            float yaw = (float) Math.toRadians(WING_BASE_SWEEP)
-                    + wingInnerYaw(seconds) + wingOuterYaw(seconds);
-            pose.pushPose();
-            model.body.translateAndRotate(pose);
-            // Fallback panels are positioned in body space, not through
-            // WING_OFFSET_Y, so apply the same 0.5 px correction here (+Y is down).
-            pose.translate(0f, WING_FALLBACK_DROP, 0f);
-            // Each panel hinges at its inner edge; the right one mirrors the
-            // angle so the pair sweeps together instead of banking sideways.
-            swingPlane(pose, collector, light, texture, -0.80f, -0.50f, -0.08f, 0.12f, 0.12f, yaw, -0.08f);
-            swingPlane(pose, collector, light, texture, 0.08f, -0.50f, 0.80f, 0.12f, 0.12f, -yaw, 0.08f);
-            pose.popPose();
-            return;
-        }
+      return true;
+   }
 
-        pose.pushPose();
-        if (type.equals("INSIDER_NAMETAG_ICON") || type.equals("BLC_NAMETAG_ICON")
-                || type.equals("INSIDER_NAMETAG_BORDER") || type.equals("SPRAY")
-                || type.equals("PROJECTILE") || type.equals("AURA") || type.equals("PLAYER_PET")) {
-            model.head.translateAndRotate(pose);
-            pose.translate(0f, -0.78f, -0.05f);
-        } else {
+   private static void renderFallback(
+      CosmeticCatalog.Entry entry, PlayerModel model, PoseStack pose, SubmitNodeCollector collector, int light, Identifier texture, AvatarRenderState state
+   ) {
+      String type = entry.type();
+      if (type.equals("AURA")) {
+         renderCatalogAura(entry, pose, collector, light, state);
+      } else if (type.equals("WINGS")) {
+         float seconds = state.ageInTicks / 20.0F;
+         float yaw = (float)Math.toRadians(40.0) + wingInnerYaw(seconds) + wingOuterYaw(seconds);
+         pose.pushPose();
+         model.body.translateAndRotate(pose);
+         pose.translate(0.0F, 0.09375F, 0.0F);
+         swingPlane(pose, collector, light, texture, -0.8F, -0.5F, -0.08F, 0.12F, 0.12F, yaw, -0.08F);
+         swingPlane(pose, collector, light, texture, 0.08F, -0.5F, 0.8F, 0.12F, 0.12F, -yaw, 0.08F);
+         pose.popPose();
+      } else {
+         pose.pushPose();
+         if (!type.equals("INSIDER_NAMETAG_ICON")
+            && !type.equals("BLC_NAMETAG_ICON")
+            && !type.equals("INSIDER_NAMETAG_BORDER")
+            && !type.equals("SPRAY")
+            && !type.equals("PROJECTILE")
+            && !type.equals("AURA")
+            && !type.equals("PLAYER_PET")) {
             attachment(type, model).translateAndRotate(pose);
-        }
-        drawPlane(pose, collector, light, texture, -0.20f, -0.20f, 0.20f, 0.20f, -0.28f);
-        pose.popPose();
-    }
+         } else {
+            model.head.translateAndRotate(pose);
+            pose.translate(0.0F, -0.78F, -0.05F);
+         }
 
-    private static void swingPlane(PoseStack pose, SubmitNodeCollector collector, int light, Identifier texture,
-                                   float x0, float y0, float x1, float y1, float z,
-                                   float angle, float rootX) {
-        pose.pushPose();
-        pose.translate(rootX, (y0 + y1) / 2f, z);
-        pose.mulPose(new Quaternionf().rotateY(angle));
-        pose.translate(-rootX, -(y0 + y1) / 2f, -z);
-        drawPlane(pose, collector, light, texture, x0, y0, x1, y1, z);
-        pose.popPose();
-    }
+         drawPlane(pose, collector, light, texture, -0.2F, -0.2F, 0.2F, 0.2F, -0.28F);
+         pose.popPose();
+      }
+   }
 
-    private static void drawPlane(PoseStack pose, SubmitNodeCollector collector, int light, Identifier texture,
-                                  float x0, float y0, float x1, float y1, float z) {
-        Vertex topLeft = new Vertex(new Vector3f(x0, y0, z), 0f, 1f);
-        Vertex topRight = new Vertex(new Vector3f(x1, y0, z), 1f, 1f);
-        Vertex bottomRight = new Vertex(new Vector3f(x1, y1, z), 1f, 0f);
-        Vertex bottomLeft = new Vertex(new Vector3f(x0, y1, z), 0f, 0f);
-        collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, consumer) -> {
-            Vector3f normal = new Vector3f(0f, 0f, 1f);
-            vertex(consumer, matrix, light, topLeft, normal, false);
-            vertex(consumer, matrix, light, topRight, normal, false);
-            vertex(consumer, matrix, light, bottomRight, normal, false);
-            vertex(consumer, matrix, light, bottomLeft, normal, false);
-            Vector3f backNormal = new Vector3f(0f, 0f, -1f);
-            vertex(consumer, matrix, light, bottomLeft, backNormal, false);
-            vertex(consumer, matrix, light, bottomRight, backNormal, false);
-            vertex(consumer, matrix, light, topRight, backNormal, false);
-            vertex(consumer, matrix, light, topLeft, backNormal, false);
-        });
-    }
+   private static void renderCatalogAura(
+      CosmeticCatalog.Entry entry, PoseStack pose, SubmitNodeCollector collector, int light, AvatarRenderState state
+   ) {
+      float time = state.ageInTicks / 20.0F;
+      boolean money = entry.name() != null && entry.name().toLowerCase(Locale.ROOT).contains("money");
+      pose.pushPose();
+      if (money) {
+         int drops = 14;
+         collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(WHITE_TEXTURE), (p, vc) -> {
+            for (int i = 0; i < drops; i++) {
+               float angle = (float)i * ((float)Math.PI * 2.0F / (float)drops) + time * 0.25F;
+               float radius = 0.40F + (float)(i % 3) * 0.11F;
+               float y = ((float)i / (float)drops * 1.8F + time * 1.15F) % 1.8F - 0.35F;
+               float half = 0.055F + (float)(i % 2) * 0.02F;
+               float cx = (float)Math.cos((double)angle) * radius;
+               float cz = (float)Math.sin((double)angle) * radius;
+               float tx = -(float)Math.sin((double)angle);
+               float tz = (float)Math.cos((double)angle);
+               int r = i % 2 == 0 ? 255 : 90;
+               int g = i % 2 == 0 ? 205 : 225;
+               int b = i % 2 == 0 ? 55 : 125;
+               auraVertex(vc, p, light, cx - tx * half, y - half, cz - tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+               auraVertex(vc, p, light, cx + tx * half, y - half, cz + tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+               auraVertex(vc, p, light, cx + tx * half, y + half, cz + tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+               auraVertex(vc, p, light, cx - tx * half, y + half, cz - tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+               auraVertex(vc, p, light, cx - tx * half, y + half, cz - tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+               auraVertex(vc, p, light, cx + tx * half, y + half, cz + tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+               auraVertex(vc, p, light, cx + tx * half, y - half, cz + tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+               auraVertex(vc, p, light, cx - tx * half, y - half, cz - tz * half, r, g, b, 235, 0.0F, 0.0F, 0.0F);
+            }
+         });
+      } else {
+         int strips = 24;
+         float spin = time * 1.6F;
+         float radius = 0.54F;
+         float yTop = -0.34F;
+         float yBottom = 1.32F;
+         collector.submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(WHITE_TEXTURE), (p, vc) -> {
+            for (int i = 0; i < strips; i++) {
+               double a0 = (double)spin + (double)i * ((Math.PI * 2) / (double)strips);
+               double a1 = (double)spin + (double)(i + 1) * ((Math.PI * 2) / (double)strips);
+               float wobble = 1.0F + 0.06F * (float)Math.sin((double)i * 1.7 + time * 2.1);
+               float r0 = radius * wobble;
+               float x0 = (float)Math.cos(a0) * r0;
+               float z0 = (float)Math.sin(a0) * r0;
+               float x1 = (float)Math.cos(a1) * r0;
+               float z1 = (float)Math.sin(a1) * r0;
+               float nx = x0 + x1;
+               float nz = z0 + z1;
+               float len = Math.max(1.0E-5F, (float)Math.sqrt((double)(nx * nx + nz * nz)));
+               nx /= len;
+               nz /= len;
+               int r = 255;
+               int g = 105 + (i % 3) * 35;
+               int b = 35;
+               auraVertex(vc, p, light, x0, yTop, z0, r, g, b, 14, nx, 0.0F, nz);
+               auraVertex(vc, p, light, x1, yTop, z1, r, g, b, 14, nx, 0.0F, nz);
+               auraVertex(vc, p, light, x1, yBottom, z1, r, g, b, 150, nx, 0.0F, nz);
+               auraVertex(vc, p, light, x0, yBottom, z0, r, g, b, 150, nx, 0.0F, nz);
+               auraVertex(vc, p, light, x0, yBottom, z0, r, g, b, 150, -nx, 0.0F, -nz);
+               auraVertex(vc, p, light, x1, yBottom, z1, r, g, b, 150, -nx, 0.0F, -nz);
+               auraVertex(vc, p, light, x1, yTop, z1, r, g, b, 14, -nx, 0.0F, -nz);
+               auraVertex(vc, p, light, x0, yTop, z0, r, g, b, 14, -nx, 0.0F, -nz);
+            }
+         });
+      }
+      pose.popPose();
+   }
 
-    // ------------------------------------------------------------------
-    // Model loading
-    // ------------------------------------------------------------------
+   private static void auraVertex(
+      VertexConsumer vc, Pose pose, int light, float x, float y, float z, int r, int g, int b, int a, float nx, float ny, float nz
+   ) {
+      vc.addVertex(pose, x, y, z)
+         .setColor(r, g, b, a)
+         .setUv(0.5F, 0.5F)
+         .setOverlay(OverlayTexture.NO_OVERLAY)
+         .setLight(light)
+         .setNormal(pose, nx, ny, nz);
+   }
 
-    private static Mesh meshFor(CosmeticCatalog.Entry entry) {
-        if (entry.modelPaths().isEmpty()) {
-            return null;
-        }
-        String key = entry.modelPaths() + "|" + entry.animationPaths() + "|"
-                + entry.scale() + "|" + entry.flipUVs()
-                + (entry.type().equals("BANDANA") ? "|bandana" : "");
-        Mesh cached = MESHES.get(key);
-        if (cached != null) {
+   private static void swingPlane(
+      PoseStack pose, SubmitNodeCollector collector, int light, Identifier texture, float x0, float y0, float x1, float y1, float z, float angle, float rootX
+   ) {
+      pose.pushPose();
+      pose.translate(rootX, (y0 + y1) / 2.0F, z);
+      pose.mulPose(new Quaternionf().rotateY(angle));
+      pose.translate(-rootX, -(y0 + y1) / 2.0F, -z);
+      drawPlane(pose, collector, light, texture, x0, y0, x1, y1, z);
+      pose.popPose();
+   }
+
+   private static void drawPlane(PoseStack pose, SubmitNodeCollector collector, int light, Identifier texture, float x0, float y0, float x1, float y1, float z) {
+      CatalogCosmeticRenderer.Vertex topLeft = new CatalogCosmeticRenderer.Vertex(new Vector3f(x0, y0, z), 0.0F, 1.0F);
+      CatalogCosmeticRenderer.Vertex topRight = new CatalogCosmeticRenderer.Vertex(new Vector3f(x1, y0, z), 1.0F, 1.0F);
+      CatalogCosmeticRenderer.Vertex bottomRight = new CatalogCosmeticRenderer.Vertex(new Vector3f(x1, y1, z), 1.0F, 0.0F);
+      CatalogCosmeticRenderer.Vertex bottomLeft = new CatalogCosmeticRenderer.Vertex(new Vector3f(x0, y1, z), 0.0F, 0.0F);
+      collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, consumer) -> {
+         Vector3f normal = new Vector3f(0.0F, 0.0F, 1.0F);
+         vertex(consumer, matrix, light, topLeft, normal, false);
+         vertex(consumer, matrix, light, topRight, normal, false);
+         vertex(consumer, matrix, light, bottomRight, normal, false);
+         vertex(consumer, matrix, light, bottomLeft, normal, false);
+         Vector3f backNormal = new Vector3f(0.0F, 0.0F, -1.0F);
+         vertex(consumer, matrix, light, bottomLeft, backNormal, false);
+         vertex(consumer, matrix, light, bottomRight, backNormal, false);
+         vertex(consumer, matrix, light, topRight, backNormal, false);
+         vertex(consumer, matrix, light, topLeft, backNormal, false);
+      });
+   }
+
+   private static CatalogCosmeticRenderer.Mesh meshFor(CosmeticCatalog.Entry entry) {
+      if (entry.modelPaths().isEmpty()) {
+         return null;
+      } else {
+         String key = entry.modelPaths()
+            + "|"
+            + entry.animationPaths()
+            + "|"
+            + entry.scale()
+            + "|"
+            + entry.flipUVs()
+            + (entry.type().equals("BANDANA") ? "|bandana" : "");
+         CatalogCosmeticRenderer.Mesh cached = MESHES.get(key);
+         if (cached != null) {
             return cached;
-        }
-        List<Triangle> objTriangles = new ArrayList<>();
-        List<Md5Model> md5Models = new ArrayList<>();
-        Md5Animation animation = null;
-        try {
-            for (String resource : entry.modelPaths()) {
-                try (InputStream stream = CatalogCosmeticRenderer.class
-                        .getResourceAsStream(RESOURCE_ROOT + resource)) {
-                    if (stream == null) {
-                        throw new IOException("Missing model resource " + RESOURCE_ROOT + resource);
-                    }
-                    String lower = resource.toLowerCase(java.util.Locale.ROOT);
-                    if (lower.endsWith(".md5mesh")) {
+         } else {
+            List<CatalogCosmeticRenderer.Triangle> objTriangles = new ArrayList<>();
+            List<CatalogCosmeticRenderer.Md5Model> md5Models = new ArrayList<>();
+            CatalogCosmeticRenderer.Md5Animation animation = null;
+
+            try {
+               for (String resource : entry.modelPaths()) {
+                  try (InputStream stream = ExternalCosmetics.open("/assets/octoclient/textures/cosmetics/" + resource)) {
+                     if (stream == null) {
+                        throw new IOException("Missing model resource /assets/octoclient/textures/cosmetics/" + resource);
+                     }
+
+                     String lower = resource.toLowerCase(Locale.ROOT);
+                     if (lower.endsWith(".md5mesh")) {
                         md5Models.add(parseMd5Model(stream));
-                    } else if (lower.endsWith(".obj")) {
+                     } else {
+                        if (!lower.endsWith(".obj")) {
+                           throw new IllegalArgumentException("Unsupported model format: " + resource);
+                        }
+
                         objTriangles.addAll(parseObj(stream));
-                    } else {
-                        throw new IllegalArgumentException("Unsupported model format: " + resource);
-                    }
-                }
+                     }
+                  }
+               }
+
+               if (!entry.animationPaths().isEmpty()) {
+                  String resource = entry.animationPaths().getFirst();
+
+                  try (InputStream stream = ExternalCosmetics.open("/assets/octoclient/textures/cosmetics/" + resource)) {
+                     if (stream == null) {
+                        throw new IOException("Missing animation resource /assets/octoclient/textures/cosmetics/" + resource);
+                     }
+
+                     animation = parseMd5Animation(stream);
+                  }
+               }
+            } catch (IllegalArgumentException | IOException var15) {
+               warn(entry, var15);
+               return null;
             }
-            if (!entry.animationPaths().isEmpty()) {
-                String resource = entry.animationPaths().getFirst();
-                try (InputStream stream = CatalogCosmeticRenderer.class
-                        .getResourceAsStream(RESOURCE_ROOT + resource)) {
-                    if (stream == null) {
-                        throw new IOException("Missing animation resource " + RESOURCE_ROOT + resource);
-                    }
-                    animation = parseMd5Animation(stream);
-                }
+
+            CatalogCosmeticRenderer.Mesh loaded;
+            if (!md5Models.isEmpty()) {
+               List<CatalogCosmeticRenderer.Triangle> frameZero = poseMd5Models(md5Models, animation, 0);
+               loaded = new CatalogCosmeticRenderer.Mesh(
+                  md5Models, animation, List.copyOf(frameZero), CatalogCosmeticRenderer.Bounds.of(frameZero), CatalogCosmeticRenderer.CapePivot.of(frameZero)
+               );
+            } else {
+               if (objTriangles.isEmpty()) {
+                  warn(entry, new IllegalArgumentException("Model contains no triangles"));
+                  return null;
+               }
+
+               if (entry.type().equals("BANDANA")) {
+                  objTriangles = inflateBandanaBand(objTriangles);
+               }
+
+               loaded = new CatalogCosmeticRenderer.Mesh(List.of(), null, List.copyOf(objTriangles), CatalogCosmeticRenderer.Bounds.of(objTriangles), null);
             }
-        } catch (IOException | IllegalArgumentException exception) {
-            warn(entry, exception);
-            return null;
-        }
-        Mesh loaded;
-        if (!md5Models.isEmpty()) {
-            List<Triangle> frameZero = poseMd5Models(md5Models, animation, 0);
-            loaded = new Mesh(md5Models, animation, List.copyOf(frameZero),
-                    Bounds.of(frameZero), CapePivot.of(frameZero));
-        } else if (!objTriangles.isEmpty()) {
-            if (entry.type().equals("BANDANA")) {
-                objTriangles = inflateBandanaBand(objTriangles);
+
+            MESHES.put(key, loaded);
+            return loaded;
+         }
+      }
+   }
+
+   static float[] previewTriangles(CosmeticCatalog.Entry entry) {
+      CatalogCosmeticRenderer.Mesh mesh = meshFor(entry);
+      if (mesh == null) {
+         return null;
+      } else {
+         boolean md5 = mesh.md5();
+         boolean pet = entry.type().equals("PET") || entry.type().equals("PLAYER_PET");
+         List<CatalogCosmeticRenderer.Triangle> triangles = pet ? petRestTriangles(mesh, 0) : (md5 ? mesh.frame(0) : mesh.frameZero());
+         float[] flat = new float[triangles.size() * 15];
+         int index = 0;
+
+         for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+            for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
+               Vector3f petPoint = pet ? PetRotation.apply(PetRotation.catalog(entry.id()), vertex.x(), vertex.y(), vertex.z()) : null;
+               flat[index++] = petPoint != null ? petPoint.x() : vertex.x();
+               flat[index++] = petPoint != null ? -petPoint.y() : (md5 ? vertex.z() : vertex.y());
+               flat[index++] = petPoint != null ? petPoint.z() : (md5 ? vertex.y() : vertex.z());
+               flat[index++] = vertex.u();
+               flat[index++] = vertex.v();
             }
-            loaded = new Mesh(List.of(), null, List.copyOf(objTriangles),
-                    Bounds.of(objTriangles), null);
-        } else {
-            warn(entry, new IllegalArgumentException("Model contains no triangles"));
-            return null;
-        }
-        MESHES.put(key, loaded);
-        return loaded;
-    }
+         }
 
-    /**
-     * The rest-pose triangles of a catalog model as flat {@code x, y, z, u, v} per vertex (three
-     * vertices per triangle). The OneConfig preview rasterises this real mesh, so it shows the
-     * authored shape and its texture instead of squeezing a UV atlas into an invented outline.
-     */
-    static float[] previewTriangles(CosmeticCatalog.Entry entry) {
-        Mesh mesh = meshFor(entry);
-        if (mesh == null) {
-            return null;
-        }
-        boolean md5 = mesh.md5();
-        boolean pet = entry.type().equals("PET") || entry.type().equals("PLAYER_PET");
-        List<Triangle> triangles = pet ? petRestTriangles(mesh)
-                : (md5 ? mesh.frame(0) : mesh.frameZero());
-        float[] flat = new float[triangles.size() * 15];
-        int index = 0;
-        for (Triangle triangle : triangles) {
-            for (Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-                // MD5 assets are Z up with Y as their depth axis (Doom 3 convention); OBJ assets
-                // are Y up with Z as the thickness. Report "up, depth" so a rear view is upright.
-                Vector3f petPoint = pet
-                        ? PetRotation.apply(PetRotation.catalog(entry.id()), vertex.x(), vertex.y(), vertex.z())
-                        : null;
-                flat[index++] = petPoint != null ? petPoint.x() : vertex.x();
-                flat[index++] = petPoint != null ? -petPoint.y() : (md5 ? vertex.z() : vertex.y());
-                flat[index++] = petPoint != null ? petPoint.z() : (md5 ? vertex.y() : vertex.z());
-                flat[index++] = vertex.u();
-                flat[index++] = vertex.v();
+         return flat;
+      }
+   }
+
+   private static List<CatalogCosmeticRenderer.Triangle> inflateBandanaBand(List<CatalogCosmeticRenderer.Triangle> triangles) {
+      float radius = 0.0F;
+
+      for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+         for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
+            if (vertex.y() > 0.0F) {
+               radius = Math.max(radius, Math.max(Math.abs(vertex.x()), Math.abs(vertex.z())));
             }
-        }
-        return flat;
-    }
+         }
+      }
 
-    /**
-     * Widens a bandana so its band reaches {@link #BANDANA_BAND_RADIUS}. The
-     * band is the top of the mesh ({@link #BANDANA_BAND_MIN_Y}); scaling the
-     * whole model by one factor keeps band, knot and tails joined, and the
-     * factor is derived from the authored radius so models that are already
-     * wide enough (bandana_v2) only get the little they need.
-     */
-    private static List<Triangle> inflateBandanaBand(List<Triangle> triangles) {
-        float radius = 0f;
-        for (Triangle triangle : triangles) {
-            for (Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-                if (vertex.y() > BANDANA_BAND_MIN_Y) {
-                    radius = Math.max(radius, Math.max(Math.abs(vertex.x()), Math.abs(vertex.z())));
-                }
-            }
-        }
-        if (radius <= 0f || radius >= BANDANA_BAND_RADIUS) {
-            return triangles;
-        }
-        float factor = BANDANA_BAND_RADIUS / radius;
-        List<Triangle> result = new ArrayList<>(triangles.size());
-        for (Triangle triangle : triangles) {
-            result.add(new Triangle(
-                    scaleHorizontal(triangle.first(), factor),
-                    scaleHorizontal(triangle.second(), factor),
-                    scaleHorizontal(triangle.third(), factor)));
-        }
-        return result;
-    }
+      if (!(radius <= 0.0F) && !(radius >= 5.3F)) {
+         float factor = 5.3F / radius;
+         List<CatalogCosmeticRenderer.Triangle> result = new ArrayList<>(triangles.size());
 
-    private static Vertex scaleHorizontal(Vertex vertex, float factor) {
-        return new Vertex(new Vector3f(vertex.x() * factor, vertex.y(), vertex.z() * factor),
-                vertex.u(), vertex.v());
-    }
+         for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+            result.add(
+               new CatalogCosmeticRenderer.Triangle(
+                  scaleHorizontal(triangle.first(), factor), scaleHorizontal(triangle.second(), factor), scaleHorizontal(triangle.third(), factor)
+               )
+            );
+         }
 
-    private static List<Triangle> poseMd5Models(List<Md5Model> models, Md5Animation animation, int frame) {
-        List<Triangle> result = new ArrayList<>();
-        for (Md5Model model : models) {
-            List<Joint> joints = animation == null ? model.bindJoints() : poseJoints(animation, frame);
-            result.addAll(poseTriangles(model, joints));
-        }
-        return result;
-    }
+         return result;
+      } else {
+         return triangles;
+      }
+   }
 
-    private static int animationFrame(Mesh mesh, float frameTime) {
-        return (int) Math.floor(animationPosition(mesh, frameTime));
-    }
+   private static CatalogCosmeticRenderer.Vertex scaleHorizontal(CatalogCosmeticRenderer.Vertex vertex, float factor) {
+      return new CatalogCosmeticRenderer.Vertex(new Vector3f(vertex.x() * factor, vertex.y(), vertex.z() * factor), vertex.u(), vertex.v());
+   }
 
-    /**
-     * Fractional position inside the clip. Keeping the remainder instead of
-     * flooring it lets the renderer blend two neighbouring frames, so the
-     * baked clip plays smoothly at any playback speed.
-     */
-    private static float animationPosition(Mesh mesh, float frameTime) {
-        int frameCount = mesh.animation().frames().size();
-        float position = frameTime % frameCount;
-        if (position < 0f) {
-            position += frameCount;
-        }
-        return position;
-    }
+   private static List<CatalogCosmeticRenderer.Triangle> poseMd5Models(
+      List<CatalogCosmeticRenderer.Md5Model> models, CatalogCosmeticRenderer.Md5Animation animation, int frame
+   ) {
+      List<CatalogCosmeticRenderer.Triangle> result = new ArrayList<>();
 
-    private static List<Triangle> parseObj(InputStream stream) throws IOException {
-        List<Vector3f> positions = new ArrayList<>();
-        List<Uv> uvs = new ArrayList<>();
-        List<Triangle> triangles = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String trimmed = line.trim();
-                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                    continue;
-                }
-                String[] parts = trimmed.split("\\s+");
-                switch (parts[0]) {
-                    case "v" -> {
-                        if (parts.length >= 4) {
-                            positions.add(new Vector3f(parseFloat(parts[1]), parseFloat(parts[2]),
-                                    parseFloat(parts[3])));
-                        }
-                    }
-                    case "vt" -> {
-                        if (parts.length >= 3) {
-                            uvs.add(new Uv(parseFloat(parts[1]), parseFloat(parts[2])));
-                        }
-                    }
-                    case "f" -> {
-                        if (parts.length < 4) {
-                            continue;
-                        }
-                        Vertex first = objVertex(parts[1], positions, uvs);
-                        Vertex previous = objVertex(parts[2], positions, uvs);
+      for (CatalogCosmeticRenderer.Md5Model model : models) {
+         List<CatalogCosmeticRenderer.Joint> joints = animation == null ? model.bindJoints() : poseJoints(animation, frame);
+         result.addAll(poseTriangles(model, joints));
+      }
+
+      return result;
+   }
+
+   private static int animationFrame(CatalogCosmeticRenderer.Mesh mesh, float frameTime) {
+      return (int)Math.floor((double)animationPosition(mesh, frameTime));
+   }
+
+   private static float animationPosition(CatalogCosmeticRenderer.Mesh mesh, float frameTime) {
+      int frameCount = mesh.animation().frames().size();
+      float position = frameTime % (float)frameCount;
+      if (position < 0.0F) {
+         position += (float)frameCount;
+      }
+
+      return position;
+   }
+
+   private static List<CatalogCosmeticRenderer.Triangle> parseObj(InputStream stream) throws IOException {
+      List<Vector3f> positions = new ArrayList<>();
+      List<CatalogCosmeticRenderer.Uv> uvs = new ArrayList<>();
+      List<CatalogCosmeticRenderer.Triangle> triangles = new ArrayList<>();
+
+      String line;
+      try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+         while ((line = reader.readLine()) != null) {
+            String trimmed = line.trim();
+            if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
+               String[] parts = trimmed.split("\\s+");
+               String var8 = parts[0];
+               switch (var8) {
+                  case "v":
+                     if (parts.length >= 4) {
+                        positions.add(new Vector3f(parseFloat(parts[1]), parseFloat(parts[2]), parseFloat(parts[3])));
+                     }
+                     break;
+                  case "vt":
+                     if (parts.length >= 3) {
+                        uvs.add(new CatalogCosmeticRenderer.Uv(parseFloat(parts[1]), parseFloat(parts[2])));
+                     }
+                     break;
+                  case "f":
+                     if (parts.length >= 4) {
+                        CatalogCosmeticRenderer.Vertex first = objVertex(parts[1], positions, uvs);
+                        CatalogCosmeticRenderer.Vertex previous = objVertex(parts[2], positions, uvs);
+
                         for (int i = 3; i < parts.length; i++) {
-                            Vertex current = objVertex(parts[i], positions, uvs);
-                            triangles.add(new Triangle(first, previous, current));
-                            previous = current;
+                           CatalogCosmeticRenderer.Vertex current = objVertex(parts[i], positions, uvs);
+                           triangles.add(new CatalogCosmeticRenderer.Triangle(first, previous, current));
+                           previous = current;
                         }
-                    }
-                    default -> {
-                    }
-                }
+                     }
+               }
             }
-        }
-        return triangles;
-    }
+         }
+      }
 
-    private static Vertex objVertex(String reference, List<Vector3f> positions, List<Uv> uvs) {
-        String[] parts = reference.split("/", -1);
-        Vector3f position = positions.get(resolveIndex(parts[0], positions.size()));
-        Uv uv = parts.length > 1 && !parts[1].isEmpty()
-                ? uvs.get(resolveIndex(parts[1], uvs.size()))
-                : new Uv(0.5f, 0.5f);
-        return new Vertex(new Vector3f(position), uv.u(), uv.v());
-    }
+      return triangles;
+   }
 
-    private static int resolveIndex(String raw, int size) {
-        int index = Integer.parseInt(raw);
-        int resolved = index > 0 ? index - 1 : size + index;
-        if (resolved < 0 || resolved >= size) {
-            throw new IllegalArgumentException("OBJ index is outside its vertex array");
-        }
-        return resolved;
-    }
+   private static CatalogCosmeticRenderer.Vertex objVertex(String reference, List<Vector3f> positions, List<CatalogCosmeticRenderer.Uv> uvs) {
+      String[] parts = reference.split("/", -1);
+      Vector3f position = positions.get(resolveIndex(parts[0], positions.size()));
+      CatalogCosmeticRenderer.Uv uv = parts.length > 1 && !parts[1].isEmpty()
+         ? uvs.get(resolveIndex(parts[1], uvs.size()))
+         : new CatalogCosmeticRenderer.Uv(0.5F, 0.5F);
+      return new CatalogCosmeticRenderer.Vertex(new Vector3f(position), uv.u(), uv.v());
+   }
 
-    private static Md5Model parseMd5Model(InputStream stream) throws IOException {
-        String text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        List<Joint> bindJoints = parseMd5Joints(text);
-        List<Md5MeshPart> parts = new ArrayList<>();
-        Matcher meshMatcher = MESH_BLOCK.matcher(text);
-        while (meshMatcher.find()) {
-            String block = meshMatcher.group(1);
-            int vertexCount = count(block, "numverts");
-            int weightCount = count(block, "numweights");
-            VertexDefinition[] definitions = new VertexDefinition[vertexCount];
-            Weight[] weights = new Weight[weightCount];
-            List<int[]> indices = new ArrayList<>();
-            for (String line : block.split("\\R")) {
-                Matcher vert = VERT_LINE.matcher(line.trim());
-                Matcher tri = TRI_LINE.matcher(line.trim());
-                Matcher weight = WEIGHT_LINE.matcher(line.trim());
-                if (vert.matches()) {
-                    definitions[Integer.parseInt(vert.group(1))] = new VertexDefinition(
-                            parseFloat(vert.group(2)), parseFloat(vert.group(3)),
-                            Integer.parseInt(vert.group(4)), Integer.parseInt(vert.group(5)));
-                } else if (tri.matches()) {
-                    indices.add(new int[]{
-                            Integer.parseInt(tri.group(1)),
-                            Integer.parseInt(tri.group(2)),
-                            Integer.parseInt(tri.group(3))});
-                } else if (weight.matches()) {
-                    weights[Integer.parseInt(weight.group(1))] = new Weight(
-                            Integer.parseInt(weight.group(2)),
-                            parseFloat(weight.group(3)),
-                            new Vector3f(parseFloat(weight.group(4)),
-                                    parseFloat(weight.group(5)), parseFloat(weight.group(6))));
-                }
+   private static int resolveIndex(String raw, int size) {
+      int index = Integer.parseInt(raw);
+      int resolved = index > 0 ? index - 1 : size + index;
+      if (resolved >= 0 && resolved < size) {
+         return resolved;
+      } else {
+         throw new IllegalArgumentException("OBJ index is outside its vertex array");
+      }
+   }
+
+   private static CatalogCosmeticRenderer.Md5Model parseMd5Model(InputStream stream) throws IOException {
+      String text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+      List<CatalogCosmeticRenderer.Joint> bindJoints = parseMd5Joints(text);
+      List<CatalogCosmeticRenderer.Md5MeshPart> parts = new ArrayList<>();
+      Matcher meshMatcher = MESH_BLOCK.matcher(text);
+
+      while (meshMatcher.find()) {
+         String block = meshMatcher.group(1);
+         int vertexCount = count(block, "numverts");
+         int weightCount = count(block, "numweights");
+         CatalogCosmeticRenderer.VertexDefinition[] definitions = new CatalogCosmeticRenderer.VertexDefinition[vertexCount];
+         CatalogCosmeticRenderer.Weight[] weights = new CatalogCosmeticRenderer.Weight[weightCount];
+         List<int[]> indices = new ArrayList<>();
+
+         for (String line : block.split("\\R")) {
+            Matcher vert = VERT_LINE.matcher(line.trim());
+            Matcher tri = TRI_LINE.matcher(line.trim());
+            Matcher weight = WEIGHT_LINE.matcher(line.trim());
+            if (vert.matches()) {
+               definitions[Integer.parseInt(vert.group(1))] = new CatalogCosmeticRenderer.VertexDefinition(
+                  parseFloat(vert.group(2)), parseFloat(vert.group(3)), Integer.parseInt(vert.group(4)), Integer.parseInt(vert.group(5))
+               );
+            } else if (tri.matches()) {
+               indices.add(new int[]{Integer.parseInt(tri.group(1)), Integer.parseInt(tri.group(2)), Integer.parseInt(tri.group(3))});
+            } else if (weight.matches()) {
+               weights[Integer.parseInt(weight.group(1))] = new CatalogCosmeticRenderer.Weight(
+                  Integer.parseInt(weight.group(2)),
+                  parseFloat(weight.group(3)),
+                  new Vector3f(parseFloat(weight.group(4)), parseFloat(weight.group(5)), parseFloat(weight.group(6)))
+               );
+            }
+         }
+
+         List<CatalogCosmeticRenderer.Md5Vertex> vertices = new ArrayList<>(vertexCount);
+
+         for (int i = 0; i < vertexCount; i++) {
+            CatalogCosmeticRenderer.VertexDefinition definition = definitions[i];
+            if (definition == null) {
+               throw new IllegalArgumentException("MD5 mesh has a missing vertex");
             }
 
-            List<Md5Vertex> vertices = new ArrayList<>(vertexCount);
-            for (int i = 0; i < vertexCount; i++) {
-                VertexDefinition definition = definitions[i];
-                if (definition == null) {
-                    throw new IllegalArgumentException("MD5 mesh has a missing vertex");
-                }
-                List<Weight> vertexWeights = new ArrayList<>(definition.weightCount());
-                for (int w = 0; w < definition.weightCount(); w++) {
-                    Weight weight = weights[definition.firstWeight() + w];
-                    if (weight == null || weight.joint() < 0 || weight.joint() >= bindJoints.size()) {
-                        throw new IllegalArgumentException("MD5 mesh has an invalid vertex weight");
-                    }
-                    vertexWeights.add(weight);
-                }
-                vertices.add(new Md5Vertex(definition.u(), definition.v(), List.copyOf(vertexWeights)));
-            }
-            parts.add(new Md5MeshPart(List.copyOf(vertices), List.copyOf(indices)));
-        }
-        if (parts.isEmpty()) {
-            throw new IllegalArgumentException("MD5 mesh has no meshes");
-        }
-        return new Md5Model(List.copyOf(bindJoints), List.copyOf(parts));
-    }
+            List<CatalogCosmeticRenderer.Weight> vertexWeights = new ArrayList<>(definition.weightCount());
 
-    private static List<Joint> parseMd5Joints(String text) {
-        Matcher jointsMatcher = JOINTS_BLOCK.matcher(text);
-        if (!jointsMatcher.find()) {
-            throw new IllegalArgumentException("MD5 mesh has no joints block");
-        }
-        List<Joint> joints = new ArrayList<>();
-        Matcher jointMatcher = JOINT_LINE.matcher(jointsMatcher.group(1));
-        while (jointMatcher.find()) {
+            for (int w = 0; w < definition.weightCount(); w++) {
+               CatalogCosmeticRenderer.Weight weight = weights[definition.firstWeight() + w];
+               if (weight == null || weight.joint() < 0 || weight.joint() >= bindJoints.size()) {
+                  throw new IllegalArgumentException("MD5 mesh has an invalid vertex weight");
+               }
+
+               vertexWeights.add(weight);
+            }
+
+            vertices.add(new CatalogCosmeticRenderer.Md5Vertex(definition.u(), definition.v(), List.copyOf(vertexWeights)));
+         }
+
+         parts.add(new CatalogCosmeticRenderer.Md5MeshPart(List.copyOf(vertices), List.copyOf(indices)));
+      }
+
+      if (parts.isEmpty()) {
+         throw new IllegalArgumentException("MD5 mesh has no meshes");
+      } else {
+         return new CatalogCosmeticRenderer.Md5Model(List.copyOf(bindJoints), List.copyOf(parts));
+      }
+   }
+
+   private static List<CatalogCosmeticRenderer.Joint> parseMd5Joints(String text) {
+      Matcher jointsMatcher = JOINTS_BLOCK.matcher(text);
+      if (!jointsMatcher.find()) {
+         throw new IllegalArgumentException("MD5 mesh has no joints block");
+      } else {
+         List<CatalogCosmeticRenderer.Joint> joints = new ArrayList<>();
+         Matcher jointMatcher = JOINT_LINE.matcher(jointsMatcher.group(1));
+
+         while (jointMatcher.find()) {
             int parent = Integer.parseInt(jointMatcher.group(2));
-            Vector3f position = new Vector3f(
-                    parseFloat(jointMatcher.group(3)),
-                    parseFloat(jointMatcher.group(4)),
-                    parseFloat(jointMatcher.group(5)));
+            Vector3f position = new Vector3f(parseFloat(jointMatcher.group(3)), parseFloat(jointMatcher.group(4)), parseFloat(jointMatcher.group(5)));
             float x = parseFloat(jointMatcher.group(6));
             float y = parseFloat(jointMatcher.group(7));
             float z = parseFloat(jointMatcher.group(8));
-            float w = -(float) Math.sqrt(Math.max(0f, 1f - x * x - y * y - z * z));
+            float w = -((float)Math.sqrt((double)Math.max(0.0F, 1.0F - x * x - y * y - z * z)));
             Quaternionf rotation = new Quaternionf(x, y, z, w).normalize();
             if (parent >= 0) {
-                if (parent >= joints.size()) {
-                    throw new IllegalArgumentException("MD5 joint parent is out of order");
-                }
-                Joint parentJoint = joints.get(parent);
-                position.rotate(parentJoint.rotation()).add(parentJoint.position());
-                rotation = new Quaternionf(parentJoint.rotation()).mul(rotation).normalize();
+               if (parent >= joints.size()) {
+                  throw new IllegalArgumentException("MD5 joint parent is out of order");
+               }
+
+               CatalogCosmeticRenderer.Joint parentJoint = joints.get(parent);
+               position.rotate(parentJoint.rotation()).add(parentJoint.position());
+               rotation = new Quaternionf(parentJoint.rotation()).mul(rotation).normalize();
             }
-            joints.add(new Joint(position, rotation));
-        }
-        if (joints.isEmpty()) {
+
+            joints.add(new CatalogCosmeticRenderer.Joint(position, rotation));
+         }
+
+         if (joints.isEmpty()) {
             throw new IllegalArgumentException("MD5 mesh has no joints");
-        }
-        return joints;
-    }
+         } else {
+            return joints;
+         }
+      }
+   }
 
-    private static Md5Animation parseMd5Animation(InputStream stream) throws IOException {
-        String text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        Matcher hierarchyMatcher = HIERARCHY_BLOCK.matcher(text);
-        if (!hierarchyMatcher.find()) {
-            throw new IllegalArgumentException("MD5 animation has no hierarchy block");
-        }
-        List<AnimJoint> hierarchy = new ArrayList<>();
-        Matcher lineMatcher = HIERARCHY_LINE.matcher(hierarchyMatcher.group(1));
-        while (lineMatcher.find()) {
-            hierarchy.add(new AnimJoint(Integer.parseInt(lineMatcher.group(2)),
-                    Integer.parseInt(lineMatcher.group(3)), Integer.parseInt(lineMatcher.group(4))));
-        }
-        Matcher baseMatcher = BASEFRAME_BLOCK.matcher(text);
-        if (!baseMatcher.find()) {
+   private static CatalogCosmeticRenderer.Md5Animation parseMd5Animation(InputStream stream) throws IOException {
+      String text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+      Matcher hierarchyMatcher = HIERARCHY_BLOCK.matcher(text);
+      if (!hierarchyMatcher.find()) {
+         throw new IllegalArgumentException("MD5 animation has no hierarchy block");
+      } else {
+         List<CatalogCosmeticRenderer.AnimJoint> hierarchy = new ArrayList<>();
+         Matcher lineMatcher = HIERARCHY_LINE.matcher(hierarchyMatcher.group(1));
+
+         while (lineMatcher.find()) {
+            hierarchy.add(
+               new CatalogCosmeticRenderer.AnimJoint(
+                  Integer.parseInt(lineMatcher.group(2)), Integer.parseInt(lineMatcher.group(3)), Integer.parseInt(lineMatcher.group(4))
+               )
+            );
+         }
+
+         Matcher baseMatcher = BASEFRAME_BLOCK.matcher(text);
+         if (!baseMatcher.find()) {
             throw new IllegalArgumentException("MD5 animation has no baseframe block");
-        }
-        List<BaseJoint> baseFrame = new ArrayList<>();
-        Matcher baseLine = BASEFRAME_LINE.matcher(baseMatcher.group(1));
-        while (baseLine.find()) {
-            baseFrame.add(new BaseJoint(
-                    new Vector3f(parseFloat(baseLine.group(1)), parseFloat(baseLine.group(2)),
-                            parseFloat(baseLine.group(3))),
-                    parseFloat(baseLine.group(4)), parseFloat(baseLine.group(5)),
-                    parseFloat(baseLine.group(6))));
-        }
-        if (hierarchy.isEmpty() || baseFrame.size() != hierarchy.size()) {
-            throw new IllegalArgumentException("MD5 animation hierarchy does not match its baseframe");
-        }
-        List<float[]> frames = new ArrayList<>();
-        Matcher frameMatcher = FRAME_BLOCK.matcher(text);
-        while (frameMatcher.find()) {
-            String[] values = frameMatcher.group(1).trim().split("\\s+");
-            float[] frame = new float[values.length];
-            for (int i = 0; i < values.length; i++) {
-                frame[i] = parseFloat(values[i]);
+         } else {
+            List<CatalogCosmeticRenderer.BaseJoint> baseFrame = new ArrayList<>();
+            Matcher baseLine = BASEFRAME_LINE.matcher(baseMatcher.group(1));
+
+            while (baseLine.find()) {
+               baseFrame.add(
+                  new CatalogCosmeticRenderer.BaseJoint(
+                     new Vector3f(parseFloat(baseLine.group(1)), parseFloat(baseLine.group(2)), parseFloat(baseLine.group(3))),
+                     parseFloat(baseLine.group(4)),
+                     parseFloat(baseLine.group(5)),
+                     parseFloat(baseLine.group(6))
+                  )
+               );
             }
-            frames.add(frame);
-        }
-        if (frames.isEmpty()) {
-            throw new IllegalArgumentException("MD5 animation has no frames");
-        }
-        int frameCount = frames.size();
-        Matcher numFrames = NUM_FRAMES.matcher(text);
-        if (numFrames.find()) {
-            int declared = Integer.parseInt(numFrames.group(1));
-            if (declared > 0 && declared <= frames.size()) {
-                frames = frames.subList(0, declared);
-                frameCount = declared;
+
+            if (!hierarchy.isEmpty() && baseFrame.size() == hierarchy.size()) {
+               List<float[]> frames = new ArrayList<>();
+               Matcher frameMatcher = FRAME_BLOCK.matcher(text);
+
+               while (frameMatcher.find()) {
+                  String[] values = frameMatcher.group(1).trim().split("\\s+");
+                  float[] frame = new float[values.length];
+
+                  for (int i = 0; i < values.length; i++) {
+                     frame[i] = parseFloat(values[i]);
+                  }
+
+                  frames.add(frame);
+               }
+
+               if (frames.isEmpty()) {
+                  throw new IllegalArgumentException("MD5 animation has no frames");
+               } else {
+                  int frameCount = frames.size();
+                  Matcher numFrames = NUM_FRAMES.matcher(text);
+                  if (numFrames.find()) {
+                     int declared = Integer.parseInt(numFrames.group(1));
+                     if (declared > 0 && declared <= frames.size()) {
+                        frames = frames.subList(0, declared);
+                        frameCount = declared;
+                     }
+                  }
+
+                  int frameRate = 24;
+                  Matcher rateMatcher = FRAME_RATE.matcher(text);
+                  if (rateMatcher.find()) {
+                     frameRate = Math.max(1, Integer.parseInt(rateMatcher.group(1)));
+                  }
+
+                  return new CatalogCosmeticRenderer.Md5Animation(List.copyOf(hierarchy), List.copyOf(baseFrame), List.copyOf(frames), frameCount, frameRate);
+               }
+            } else {
+               throw new IllegalArgumentException("MD5 animation hierarchy does not match its baseframe");
             }
-        }
-        int frameRate = 24;
-        Matcher rateMatcher = FRAME_RATE.matcher(text);
-        if (rateMatcher.find()) {
-            frameRate = Math.max(1, Integer.parseInt(rateMatcher.group(1)));
-        }
-        return new Md5Animation(List.copyOf(hierarchy), List.copyOf(baseFrame),
-                List.copyOf(frames), frameCount, frameRate);
-    }
+         }
+      }
+   }
 
-    private static List<Joint> poseJoints(Md5Animation animation, int frameIndex) {
-        int frameCount = animation.frameCount();
-        int index = ((frameIndex % frameCount) + frameCount) % frameCount;
-        float[] values = animation.frames().get(index);
-        List<Joint> joints = new ArrayList<>(animation.hierarchy().size());
-        for (int i = 0; i < animation.hierarchy().size(); i++) {
-            AnimJoint hierarchy = animation.hierarchy().get(i);
-            BaseJoint base = animation.baseFrame().get(i);
-            float px = base.position().x;
-            float py = base.position().y;
-            float pz = base.position().z;
-            float qx = base.qx();
-            float qy = base.qy();
-            float qz = base.qz();
-            int component = hierarchy.start();
-            if ((hierarchy.flags() & 1) != 0) {
-                px = component(values, component++);
+   private static List<CatalogCosmeticRenderer.Joint> poseJoints(CatalogCosmeticRenderer.Md5Animation animation, int frameIndex) {
+      int frameCount = animation.frameCount();
+      int index = (frameIndex % frameCount + frameCount) % frameCount;
+      float[] values = animation.frames().get(index);
+      List<CatalogCosmeticRenderer.Joint> joints = new ArrayList<>(animation.hierarchy().size());
+
+      for (int i = 0; i < animation.hierarchy().size(); i++) {
+         CatalogCosmeticRenderer.AnimJoint hierarchy = animation.hierarchy().get(i);
+         CatalogCosmeticRenderer.BaseJoint base = animation.baseFrame().get(i);
+         float px = base.position().x;
+         float py = base.position().y;
+         float pz = base.position().z;
+         float qx = base.qx();
+         float qy = base.qy();
+         float qz = base.qz();
+         int component = hierarchy.start();
+         if ((hierarchy.flags() & 1) != 0) {
+            px = component(values, component++);
+         }
+
+         if ((hierarchy.flags() & 2) != 0) {
+            py = component(values, component++);
+         }
+
+         if ((hierarchy.flags() & 4) != 0) {
+            pz = component(values, component++);
+         }
+
+         if ((hierarchy.flags() & 8) != 0) {
+            qx = component(values, component++);
+         }
+
+         if ((hierarchy.flags() & 16) != 0) {
+            qy = component(values, component++);
+         }
+
+         if ((hierarchy.flags() & 32) != 0) {
+            qz = component(values, component++);
+         }
+
+         float qw = -((float)Math.sqrt((double)Math.max(0.0F, 1.0F - qx * qx - qy * qy - qz * qz)));
+         Quaternionf rotation = new Quaternionf(qx, qy, qz, qw).normalize();
+         Vector3f position = new Vector3f(px, py, pz);
+         if (hierarchy.parent() >= 0) {
+            if (hierarchy.parent() >= joints.size()) {
+               throw new IllegalArgumentException("MD5 animation hierarchy is out of order");
             }
-            if ((hierarchy.flags() & 2) != 0) {
-                py = component(values, component++);
+
+            CatalogCosmeticRenderer.Joint parent = joints.get(hierarchy.parent());
+            position.rotate(parent.rotation()).add(parent.position());
+            rotation = new Quaternionf(parent.rotation()).mul(rotation).normalize();
+         }
+
+         joints.add(new CatalogCosmeticRenderer.Joint(position, rotation));
+      }
+
+      return joints;
+   }
+
+   private static float component(float[] values, int index) {
+      if (index >= 0 && index < values.length) {
+         return values[index];
+      } else {
+         throw new IllegalArgumentException("MD5 animation frame is too short");
+      }
+   }
+
+   private static List<CatalogCosmeticRenderer.Triangle> poseTriangles(CatalogCosmeticRenderer.Md5Model model, List<CatalogCosmeticRenderer.Joint> joints) {
+      return poseTriangles(model, joints, true);
+   }
+
+   private static List<CatalogCosmeticRenderer.Triangle> poseTriangles(
+      CatalogCosmeticRenderer.Md5Model model, List<CatalogCosmeticRenderer.Joint> joints, boolean jointTranslation
+   ) {
+      List<CatalogCosmeticRenderer.Triangle> result = new ArrayList<>();
+
+      for (CatalogCosmeticRenderer.Md5MeshPart part : model.parts()) {
+         CatalogCosmeticRenderer.Vertex[] vertices = new CatalogCosmeticRenderer.Vertex[part.vertices().size()];
+
+         for (int i = 0; i < vertices.length; i++) {
+            CatalogCosmeticRenderer.Md5Vertex vertex = part.vertices().get(i);
+            Vector3f position = new Vector3f();
+
+            for (CatalogCosmeticRenderer.Weight weight : vertex.weights()) {
+               if (weight.joint() < 0 || weight.joint() >= joints.size()) {
+                  throw new IllegalArgumentException("MD5 vertex references an invalid joint");
+               }
+
+               CatalogCosmeticRenderer.Joint joint = joints.get(weight.joint());
+               Vector3f offset = new Vector3f(weight.position()).rotate(joint.rotation());
+               if (jointTranslation) {
+                  offset.add(joint.position());
+               }
+
+               position.add(offset.mul(weight.bias()));
             }
-            if ((hierarchy.flags() & 4) != 0) {
-                pz = component(values, component++);
+
+            vertices[i] = new CatalogCosmeticRenderer.Vertex(position, vertex.u(), vertex.v());
+         }
+
+         for (int[] triangle : part.triangles()) {
+            if (triangle[0] >= vertices.length || triangle[1] >= vertices.length || triangle[2] >= vertices.length) {
+               throw new IllegalArgumentException("MD5 mesh has an invalid triangle index");
             }
-            if ((hierarchy.flags() & 8) != 0) {
-                qx = component(values, component++);
+
+            result.add(new CatalogCosmeticRenderer.Triangle(vertices[triangle[0]], vertices[triangle[1]], vertices[triangle[2]]));
+         }
+      }
+
+      return result;
+   }
+
+   private static int count(String block, String name) {
+      Matcher matcher = Pattern.compile("\\b" + name + "\\s+(\\d+)").matcher(block);
+      if (!matcher.find()) {
+         throw new IllegalArgumentException("MD5 mesh is missing " + name);
+      } else {
+         return Integer.parseInt(matcher.group(1));
+      }
+   }
+
+   private static float parseFloat(String value) {
+      float parsed = Float.parseFloat(value);
+      if (!Float.isFinite(parsed)) {
+         throw new IllegalArgumentException("Model contains a non-finite number");
+      } else {
+         return parsed;
+      }
+   }
+
+   private static Vector3f normal(CatalogCosmeticRenderer.Vertex first, CatalogCosmeticRenderer.Vertex second, CatalogCosmeticRenderer.Vertex third) {
+      Vector3f a = new Vector3f(second.x() - first.x(), second.y() - first.y(), second.z() - first.z());
+      Vector3f b = new Vector3f(third.x() - first.x(), third.y() - first.y(), third.z() - first.z());
+      Vector3f normal = a.cross(b);
+      return normal.lengthSquared() < 1.0E-8F ? new Vector3f(0.0F, 1.0F, 0.0F) : normal.normalize();
+   }
+
+   private static void emitTriangle(VertexConsumer consumer, Pose pose, int light, CatalogCosmeticRenderer.Triangle triangle, boolean flipUVs) {
+      emitTriangle(consumer, pose, light, triangle, flipUVs, -1);
+   }
+
+   private static void emitTriangle(VertexConsumer consumer, Pose pose, int light, CatalogCosmeticRenderer.Triangle triangle, boolean flipUVs, int color) {
+      emitTriangle(consumer, pose, light, triangle, flipUVs, color, false);
+   }
+
+   private static void emitTriangle(
+      VertexConsumer consumer, Pose pose, int light, CatalogCosmeticRenderer.Triangle triangle, boolean flipUVs, int color, boolean mirrorBackU
+   ) {
+      emitTriangle(consumer, pose, light, triangle, flipUVs, color, false, mirrorBackU);
+   }
+
+   private static void emitTriangle(
+      VertexConsumer consumer,
+      Pose pose,
+      int light,
+      CatalogCosmeticRenderer.Triangle triangle,
+      boolean flipUVs,
+      int color,
+      boolean mirrorFrontU,
+      boolean mirrorBackU
+   ) {
+      Vector3f normal = normal(triangle.first(), triangle.second(), triangle.third());
+      vertex(consumer, pose, light, triangle.first(), normal, flipUVs, mirrorFrontU, color);
+      vertex(consumer, pose, light, triangle.second(), normal, flipUVs, mirrorFrontU, color);
+      vertex(consumer, pose, light, triangle.third(), normal, flipUVs, mirrorFrontU, color);
+      vertex(consumer, pose, light, triangle.third(), normal, flipUVs, mirrorFrontU, color);
+      Vector3f back = new Vector3f(-normal.x(), -normal.y(), -normal.z());
+      vertex(consumer, pose, light, triangle.first(), back, flipUVs, mirrorBackU, color);
+      vertex(consumer, pose, light, triangle.third(), back, flipUVs, mirrorBackU, color);
+      vertex(consumer, pose, light, triangle.second(), back, flipUVs, mirrorBackU, color);
+      vertex(consumer, pose, light, triangle.second(), back, flipUVs, mirrorBackU, color);
+   }
+
+   private static void vertex(VertexConsumer consumer, Pose pose, int light, CatalogCosmeticRenderer.Vertex vertex, Vector3f normal, boolean flipUVs) {
+      vertex(consumer, pose, light, vertex, normal, flipUVs, -1);
+   }
+
+   private static void vertex(VertexConsumer consumer, Pose pose, int light, CatalogCosmeticRenderer.Vertex vertex, Vector3f normal, boolean flipUVs, int color) {
+      vertex(consumer, pose, light, vertex, normal, flipUVs, false, color);
+   }
+
+   private static void vertex(
+      VertexConsumer consumer, Pose pose, int light, CatalogCosmeticRenderer.Vertex vertex, Vector3f normal, boolean flipUVs, boolean mirrorU, int color
+   ) {
+      float u = mirrorU ? 1.0F - vertex.u() : vertex.u();
+      vertex(consumer, pose, light, vertex.x(), vertex.y(), vertex.z(), u, vertex.v(), normal.x, normal.y, normal.z, flipUVs, color);
+   }
+
+   private static void vertex(
+      VertexConsumer consumer, Pose pose, int light, float x, float y, float z, float u, float v, float nx, float ny, float nz, boolean flipUVs
+   ) {
+      vertex(consumer, pose, light, x, y, z, u, v, nx, ny, nz, flipUVs, -1);
+   }
+
+   private static void vertex(
+      VertexConsumer consumer, Pose pose, int light, float x, float y, float z, float u, float v, float nx, float ny, float nz, boolean flipUVs, int color
+   ) {
+      float flippedV = flipUVs ? 1.0F - v : v;
+      consumer.addVertex(pose, x, y, z)
+         .setColor(color >>> 16 & 0xFF, color >>> 8 & 0xFF, color & 0xFF, color >>> 24 & 0xFF)
+         .setUv(u, flippedV)
+         .setOverlay(OverlayTexture.NO_OVERLAY)
+         .setLight(light)
+         .setNormal(pose, nx, ny, nz);
+   }
+
+   private static void warn(CosmeticCatalog.Entry entry, Exception exception) {
+      if (WARNED.add(entry.key())) {
+         System.err.println("[OctoClient] Could not load cosmetic model " + entry.key() + ": " + exception.getMessage());
+      }
+   }
+
+   private static float wingInnerYaw(float seconds) {
+      double t = (double)(seconds * 100.0F);
+      double angle = 12.0 * Math.sin(Math.toRadians(t + -50.0)) + 5.0 * Math.sin(Math.toRadians(t + -50.0 + -0.25));
+      return (float)Math.toRadians(angle);
+   }
+
+   private static float wingOuterYaw(float seconds) {
+      double t = (double)(seconds * 100.0F);
+      double angle = 8.0 * Math.sin(Math.toRadians(t + -100.0)) + 0.2F * Math.sin(Math.toRadians(t + -100.0 + -0.25));
+      return (float)Math.toRadians(angle);
+   }
+
+   private static record AnimJoint(int parent, int flags, int start) {
+   }
+
+   private static record BaseJoint(Vector3f position, float qx, float qy, float qz) {
+   }
+
+   private static record Bounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+      private static CatalogCosmeticRenderer.Bounds of(List<CatalogCosmeticRenderer.Triangle> triangles) {
+         float minX = Float.MAX_VALUE;
+         float minY = Float.MAX_VALUE;
+         float minZ = Float.MAX_VALUE;
+         float maxX = -Float.MAX_VALUE;
+         float maxY = -Float.MAX_VALUE;
+         float maxZ = -Float.MAX_VALUE;
+
+         for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+            for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
+               minX = Math.min(minX, vertex.x());
+               minY = Math.min(minY, vertex.y());
+               minZ = Math.min(minZ, vertex.z());
+               maxX = Math.max(maxX, vertex.x());
+               maxY = Math.max(maxY, vertex.y());
+               maxZ = Math.max(maxZ, vertex.z());
             }
-            if ((hierarchy.flags() & 16) != 0) {
-                qy = component(values, component++);
+         }
+
+         return minX > maxX
+            ? new CatalogCosmeticRenderer.Bounds(0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F)
+            : new CatalogCosmeticRenderer.Bounds(minX, minY, minZ, maxX, maxY, maxZ);
+      }
+   }
+
+   private static record CapePivot(float pivotY, float pivotZ) {
+      private static CatalogCosmeticRenderer.CapePivot of(List<CatalogCosmeticRenderer.Triangle> triangles) {
+         float maxZ = -Float.MAX_VALUE;
+
+         for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+            maxZ = Math.max(maxZ, Math.max(triangle.first().z(), Math.max(triangle.second().z(), triangle.third().z())));
+         }
+
+         float sumY = 0.0F;
+         int count = 0;
+
+         for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+            for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
+               if (vertex.z() >= maxZ - 0.5F) {
+                  sumY += vertex.y();
+                  count++;
+               }
             }
-            if ((hierarchy.flags() & 32) != 0) {
-                qz = component(values, component++);
-            }
-            float qw = -(float) Math.sqrt(Math.max(0f, 1f - qx * qx - qy * qy - qz * qz));
-            Quaternionf rotation = new Quaternionf(qx, qy, qz, qw).normalize();
-            Vector3f position = new Vector3f(px, py, pz);
-            if (hierarchy.parent() >= 0) {
-                if (hierarchy.parent() >= joints.size()) {
-                    throw new IllegalArgumentException("MD5 animation hierarchy is out of order");
-                }
-                Joint parent = joints.get(hierarchy.parent());
-                position.rotate(parent.rotation()).add(parent.position());
-                rotation = new Quaternionf(parent.rotation()).mul(rotation).normalize();
-            }
-            joints.add(new Joint(position, rotation));
-        }
-        return joints;
-    }
+         }
 
-    private static float component(float[] values, int index) {
-        if (index < 0 || index >= values.length) {
-            throw new IllegalArgumentException("MD5 animation frame is too short");
-        }
-        return values[index];
-    }
+         return new CatalogCosmeticRenderer.CapePivot(count == 0 ? 0.0F : sumY / (float)count, maxZ);
+      }
+   }
 
-    private static List<Triangle> poseTriangles(Md5Model model, List<Joint> joints) {
-        return poseTriangles(model, joints, true);
-    }
+   private static record CapeUv(float u0, float u1, float innerU0, float innerU1, float v0, float v1) {
+   }
 
-    private static List<Triangle> poseTriangles(Md5Model model, List<Joint> joints,
-                                                boolean jointTranslation) {
-        List<Triangle> result = new ArrayList<>();
-        for (Md5MeshPart part : model.parts()) {
-            Vertex[] vertices = new Vertex[part.vertices().size()];
-            for (int i = 0; i < vertices.length; i++) {
-                Md5Vertex vertex = part.vertices().get(i);
-                Vector3f position = new Vector3f();
-                for (Weight weight : vertex.weights()) {
-                    if (weight.joint() < 0 || weight.joint() >= joints.size()) {
-                        throw new IllegalArgumentException("MD5 vertex references an invalid joint");
-                    }
-                    Joint joint = joints.get(weight.joint());
-                    Vector3f offset = new Vector3f(weight.position()).rotate(joint.rotation());
-                    if (jointTranslation) {
-                        offset.add(joint.position());
-                    }
-                    position.add(offset.mul(weight.bias()));
-                }
-                vertices[i] = new Vertex(position, vertex.u(), vertex.v());
-            }
-            for (int[] triangle : part.triangles()) {
-                if (triangle[0] >= vertices.length || triangle[1] >= vertices.length
-                        || triangle[2] >= vertices.length) {
-                    throw new IllegalArgumentException("MD5 mesh has an invalid triangle index");
-                }
-                result.add(new Triangle(vertices[triangle[0]], vertices[triangle[1]], vertices[triangle[2]]));
-            }
-        }
-        return result;
-    }
+   private static record Joint(Vector3f position, Quaternionf rotation) {
+   }
 
-    private static int count(String block, String name) {
-        Matcher matcher = Pattern.compile("\\b" + name + "\\s+(\\d+)").matcher(block);
-        if (!matcher.find()) {
-            throw new IllegalArgumentException("MD5 mesh is missing " + name);
-        }
-        return Integer.parseInt(matcher.group(1));
-    }
+   private static record Md5Animation(
+      List<CatalogCosmeticRenderer.AnimJoint> hierarchy, List<CatalogCosmeticRenderer.BaseJoint> baseFrame, List<float[]> frames, int frameCount, int frameRate
+   ) {
+   }
 
-    private static float parseFloat(String value) {
-        float parsed = Float.parseFloat(value);
-        if (!Float.isFinite(parsed)) {
-            throw new IllegalArgumentException("Model contains a non-finite number");
-        }
-        return parsed;
-    }
+   private static record Md5MeshPart(List<CatalogCosmeticRenderer.Md5Vertex> vertices, List<int[]> triangles) {
+   }
 
-    private static Vector3f normal(Vertex first, Vertex second, Vertex third) {
-        Vector3f a = new Vector3f(second.x() - first.x(), second.y() - first.y(), second.z() - first.z());
-        Vector3f b = new Vector3f(third.x() - first.x(), third.y() - first.y(), third.z() - first.z());
-        Vector3f normal = a.cross(b);
-        if (normal.lengthSquared() < 1.0e-8f) {
-            return new Vector3f(0f, 1f, 0f);
-        }
-        return normal.normalize();
-    }
+   private static record Md5Model(List<CatalogCosmeticRenderer.Joint> bindJoints, List<CatalogCosmeticRenderer.Md5MeshPart> parts) {
+   }
 
-    private static void emitTriangle(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                     Triangle triangle, boolean flipUVs) {
-        emitTriangle(consumer, pose, light, triangle, flipUVs, 0xFFFFFFFF);
-    }
+   private static record Md5Vertex(float u, float v, List<CatalogCosmeticRenderer.Weight> weights) {
+   }
 
-    private static void emitTriangle(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                     Triangle triangle, boolean flipUVs, int color) {
-        emitTriangle(consumer, pose, light, triangle, flipUVs, color, false);
-    }
+   private static final class Mesh {
+      private final List<CatalogCosmeticRenderer.Md5Model> md5Models;
+      private final CatalogCosmeticRenderer.Md5Animation animation;
+      private final List<CatalogCosmeticRenderer.Triangle> frameZero;
+      private final CatalogCosmeticRenderer.Bounds bounds;
+      private final CatalogCosmeticRenderer.CapePivot capePivot;
+      private final Map<Integer, List<CatalogCosmeticRenderer.Triangle>> frameCache = new HashMap<>();
 
-    private static void emitTriangle(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                     Triangle triangle, boolean flipUVs, int color, boolean mirrorBackU) {
-        emitTriangle(consumer, pose, light, triangle, flipUVs, color, false, mirrorBackU);
-    }
+      private Mesh(
+         List<CatalogCosmeticRenderer.Md5Model> md5Models,
+         CatalogCosmeticRenderer.Md5Animation animation,
+         List<CatalogCosmeticRenderer.Triangle> frameZero,
+         CatalogCosmeticRenderer.Bounds bounds,
+         CatalogCosmeticRenderer.CapePivot capePivot
+      ) {
+         this.md5Models = md5Models;
+         this.animation = animation;
+         this.frameZero = frameZero;
+         this.bounds = bounds;
+         this.capePivot = capePivot;
+      }
 
-    private static void emitTriangle(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                                     Triangle triangle, boolean flipUVs, int color,
-                                     boolean mirrorFrontU, boolean mirrorBackU) {
-        Vector3f normal = normal(triangle.first(), triangle.second(), triangle.third());
-        vertex(consumer, pose, light, triangle.first(), normal, flipUVs, mirrorFrontU, color);
-        vertex(consumer, pose, light, triangle.second(), normal, flipUVs, mirrorFrontU, color);
-        vertex(consumer, pose, light, triangle.third(), normal, flipUVs, mirrorFrontU, color);
-        vertex(consumer, pose, light, triangle.third(), normal, flipUVs, mirrorFrontU, color);
+      private boolean md5() {
+         return !this.md5Models.isEmpty();
+      }
 
-        Vector3f back = new Vector3f(-normal.x(), -normal.y(), -normal.z());
-        vertex(consumer, pose, light, triangle.first(), back, flipUVs, mirrorBackU, color);
-        vertex(consumer, pose, light, triangle.third(), back, flipUVs, mirrorBackU, color);
-        vertex(consumer, pose, light, triangle.second(), back, flipUVs, mirrorBackU, color);
-        vertex(consumer, pose, light, triangle.second(), back, flipUVs, mirrorBackU, color);
-    }
+      private boolean animated() {
+         return !this.md5Models.isEmpty() && this.animation != null;
+      }
 
-    private static void vertex(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                               Vertex vertex, Vector3f normal, boolean flipUVs) {
-        vertex(consumer, pose, light, vertex, normal, flipUVs, 0xFFFFFFFF);
-    }
+      private List<CatalogCosmeticRenderer.Triangle> frameZero() {
+         return this.frameZero;
+      }
 
-    private static void vertex(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                               Vertex vertex, Vector3f normal, boolean flipUVs, int color) {
-        vertex(consumer, pose, light, vertex, normal, flipUVs, false, color);
-    }
+      private CatalogCosmeticRenderer.Bounds bounds() {
+         return this.bounds;
+      }
 
-    private static void vertex(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                               Vertex vertex, Vector3f normal, boolean flipUVs, boolean mirrorU, int color) {
-        float u = mirrorU ? 1f - vertex.u() : vertex.u();
-        vertex(consumer, pose, light, vertex.x(), vertex.y(), vertex.z(), u, vertex.v(),
-                normal.x, normal.y, normal.z, flipUVs, color);
-    }
+      private CatalogCosmeticRenderer.CapePivot capePivot() {
+         return this.capePivot;
+      }
 
-    private static void vertex(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                               float x, float y, float z, float u, float v,
-                               float nx, float ny, float nz, boolean flipUVs) {
-        vertex(consumer, pose, light, x, y, z, u, v, nx, ny, nz, flipUVs, 0xFFFFFFFF);
-    }
+      private CatalogCosmeticRenderer.Md5Animation animation() {
+         return this.animation;
+      }
 
-    private static void vertex(VertexConsumer consumer, PoseStack.Pose pose, int light,
-                               float x, float y, float z, float u, float v,
-                               float nx, float ny, float nz, boolean flipUVs, int color) {
-        float flippedV = flipUVs ? 1f - v : v;
-        consumer.addVertex(pose, x, y, z)
-                .setColor((color >>> 16) & 0xFF, (color >>> 8) & 0xFF, color & 0xFF, (color >>> 24) & 0xFF)
-                .setUv(u, flippedV)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light)
-                .setNormal(pose, nx, ny, nz);
-    }
+      private List<CatalogCosmeticRenderer.Triangle> frame(int frameIndex) {
+         if (!this.md5Models.isEmpty() && this.animation != null) {
+            int index = (frameIndex % this.animation.frameCount() + this.animation.frameCount()) % this.animation.frameCount();
+            return this.frameCache.computeIfAbsent(index, ignored -> {
+               List<CatalogCosmeticRenderer.Triangle> posed = new ArrayList<>();
 
-    private static void warn(CosmeticCatalog.Entry entry, Exception exception) {
-        if (WARNED.add(entry.key())) {
-            System.err.println("[OctoClient] Could not load cosmetic model " + entry.key() + ": "
-                    + exception.getMessage());
-        }
-    }
+               for (CatalogCosmeticRenderer.Md5Model model : this.md5Models) {
+                  posed.addAll(CatalogCosmeticRenderer.poseTriangles(model, CatalogCosmeticRenderer.poseJoints(this.animation, index)));
+               }
 
-    // ------------------------------------------------------------------
-    // Data
-    // ------------------------------------------------------------------
-
-    private record Uv(float u, float v) {
-    }
-
-    private record Vertex(Vector3f position, float u, float v) {
-        private float x() {
-            return position.x;
-        }
-
-        private float y() {
-            return position.y;
-        }
-
-        private float z() {
-            return position.z;
-        }
-    }
-
-    private record Triangle(Vertex first, Vertex second, Vertex third) {
-    }
-
-    private record CapeUv(float u0, float u1, float innerU0, float innerU1, float v0, float v1) {
-    }
-
-    private record Bounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
-        private static Bounds of(List<Triangle> triangles) {
-            float minX = Float.MAX_VALUE;
-            float minY = Float.MAX_VALUE;
-            float minZ = Float.MAX_VALUE;
-            float maxX = -Float.MAX_VALUE;
-            float maxY = -Float.MAX_VALUE;
-            float maxZ = -Float.MAX_VALUE;
-            for (Triangle triangle : triangles) {
-                for (Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-                    minX = Math.min(minX, vertex.x());
-                    minY = Math.min(minY, vertex.y());
-                    minZ = Math.min(minZ, vertex.z());
-                    maxX = Math.max(maxX, vertex.x());
-                    maxY = Math.max(maxY, vertex.y());
-                    maxZ = Math.max(maxZ, vertex.z());
-                }
-            }
-            if (minX > maxX) {
-                return new Bounds(0f, 0f, 0f, 0f, 0f, 0f);
-            }
-            return new Bounds(minX, minY, minZ, maxX, maxY, maxZ);
-        }
-    }
-
-    /**
-     * One frame of the shared wing flutter for catalog wings. {@code base} is
-     * the constant rest yaw that angles the sheet back; {@code inner} and
-     * {@code outer} are the oscillating radians around the vertical axis,
-     * growing from the pinned {@code rootX} edge (the attachment at the spine)
-     * towards {@code tipX}.
-     */
-    private record WingSwing(float base, float inner, float outer, float rootX, float tipX) {
-        private static WingSwing at(Mesh mesh, float seconds) {
-            Bounds bounds = mesh.bounds();
-            // The authored half attaches at whichever X edge sits closest to
-            // the spine; that edge is the hinge and stays fixed.
-            boolean minNearer = Math.abs(bounds.minX()) <= Math.abs(bounds.maxX());
-            float rootX = minNearer ? bounds.minX() : bounds.maxX();
-            float tipX = minNearer ? bounds.maxX() : bounds.minX();
-            if (Math.abs(tipX - rootX) < 1.0e-3f) {
-                return null;
-            }
-            // A left-authored half (tip left of the hinge) needs +40 to sweep
-            // back, a right-authored one -40. A positive yaw moves the sheet
-            // towards +Z, which is behind the player, so both halves angle
-            // away from the body instead of into it.
-            float base = (float) (-Math.signum(tipX - rootX) * Math.toRadians(WING_BASE_SWEEP));
-            return new WingSwing(base, wingInnerYaw(seconds), wingOuterYaw(seconds), rootX, tipX);
-        }
-    }
-
-    /** Yaw of the inner wing bone in radians, from {@code nrc.idle}. */
-    private static float wingInnerYaw(float seconds) {
-        // Molang's sin/cos take degrees, so the whole phase runs in degrees and
-        // only the final bone rotation is converted to radians.
-        double t = seconds * WING_FLUTTER_RATE;
-        double angle = WING_INNER_SWING * Math.sin(Math.toRadians(t + WING_INNER_PHASE))
-                + WING_INNER_HARMONIC * Math.sin(Math.toRadians(t + WING_INNER_PHASE + WING_HARMONIC_PHASE));
-        return (float) Math.toRadians(angle);
-    }
-
-    /** Yaw of the outer wing bone in radians, from {@code nrc.idle}. */
-    private static float wingOuterYaw(float seconds) {
-        double t = seconds * WING_FLUTTER_RATE;
-        double angle = WING_OUTER_SWING * Math.sin(Math.toRadians(t + WING_OUTER_PHASE))
-                + WING_OUTER_HARMONIC * Math.sin(Math.toRadians(t + WING_OUTER_PHASE + WING_HARMONIC_PHASE));
-        return (float) Math.toRadians(angle);
-    }
-
-    /** Attachment edge of an MD5 cape in its authored cloth space. */
-    private record CapePivot(float pivotY, float pivotZ) {
-        private static CapePivot of(List<Triangle> triangles) {
-            float maxZ = -Float.MAX_VALUE;
-            for (Triangle triangle : triangles) {
-                maxZ = Math.max(maxZ, Math.max(triangle.first().z(),
-                        Math.max(triangle.second().z(), triangle.third().z())));
-            }
-            float sumY = 0f;
-            int count = 0;
-            for (Triangle triangle : triangles) {
-                for (Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-                    if (vertex.z() >= maxZ - 0.5f) {
-                        sumY += vertex.y();
-                        count++;
-                    }
-                }
-            }
-            return new CapePivot(count == 0 ? 0f : sumY / count, maxZ);
-        }
-    }
-
-    private record VertexDefinition(float u, float v, int firstWeight, int weightCount) {
-    }
-
-    private record Weight(int joint, float bias, Vector3f position) {
-    }
-
-    private record Joint(Vector3f position, Quaternionf rotation) {
-    }
-
-    private record Md5Vertex(float u, float v, List<Weight> weights) {
-    }
-
-    private record Md5MeshPart(List<Md5Vertex> vertices, List<int[]> triangles) {
-    }
-
-    private record Md5Model(List<Joint> bindJoints, List<Md5MeshPart> parts) {
-    }
-
-    private record AnimJoint(int parent, int flags, int start) {
-    }
-
-    private record BaseJoint(Vector3f position, float qx, float qy, float qz) {
-    }
-
-    private record Md5Animation(List<AnimJoint> hierarchy, List<BaseJoint> baseFrame,
-                                List<float[]> frames, int frameCount, int frameRate) {
-    }
-
-    /**
-     * A parsed model plus its rest pose. Animated meshes cache the skinned
-     * triangles per animation frame so a crowd of players sharing a cosmetic
-     * does not re-skin the same mesh every render pass.
-     */
-    private static final class Mesh {
-        private final List<Md5Model> md5Models;
-        private final Md5Animation animation;
-        private final List<Triangle> frameZero;
-        private final Bounds bounds;
-        private final CapePivot capePivot;
-        private final Map<Integer, List<Triangle>> frameCache = new HashMap<>();
-
-        private Mesh(List<Md5Model> md5Models, Md5Animation animation, List<Triangle> frameZero,
-                     Bounds bounds, CapePivot capePivot) {
-            this.md5Models = md5Models;
-            this.animation = animation;
-            this.frameZero = frameZero;
-            this.bounds = bounds;
-            this.capePivot = capePivot;
-        }
-
-        private boolean md5() {
-            return !md5Models.isEmpty();
-        }
-
-        private boolean animated() {
-            return !md5Models.isEmpty() && animation != null;
-        }
-
-        private List<Triangle> frameZero() {
-            return frameZero;
-        }
-
-        private Bounds bounds() {
-            return bounds;
-        }
-
-        private CapePivot capePivot() {
-            return capePivot;
-        }
-
-        private Md5Animation animation() {
-            return animation;
-        }
-
-        private List<Triangle> frame(int frameIndex) {
-            if (md5Models.isEmpty() || animation == null) {
-                return frameZero;
-            }
-            int index = ((frameIndex % animation.frameCount()) + animation.frameCount())
-                    % animation.frameCount();
-            return frameCache.computeIfAbsent(index, ignored -> {
-                List<Triangle> posed = new ArrayList<>();
-                for (Md5Model model : md5Models) {
-                    posed.addAll(poseTriangles(model, poseJoints(animation, index)));
-                }
-                return List.copyOf(posed);
+               return List.copyOf(posed);
             });
-        }
-    }
+         } else {
+            return this.frameZero;
+         }
+      }
+   }
+
+   private static record Triangle(CatalogCosmeticRenderer.Vertex first, CatalogCosmeticRenderer.Vertex second, CatalogCosmeticRenderer.Vertex third) {
+   }
+
+   private static record Uv(float u, float v) {
+   }
+
+   private static record Vertex(Vector3f position, float u, float v) {
+      private float x() {
+         return this.position.x;
+      }
+
+      private float y() {
+         return this.position.y;
+      }
+
+      private float z() {
+         return this.position.z;
+      }
+   }
+
+   private static record VertexDefinition(float u, float v, int firstWeight, int weightCount) {
+   }
+
+   private static record Weight(int joint, float bias, Vector3f position) {
+   }
+
+   private static record WingSwing(float base, float inner, float outer, float rootX, float tipX) {
+      private static CatalogCosmeticRenderer.WingSwing at(CatalogCosmeticRenderer.Mesh mesh, float seconds) {
+         CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+         boolean minNearer = Math.abs(bounds.minX()) <= Math.abs(bounds.maxX());
+         float rootX = minNearer ? bounds.minX() : bounds.maxX();
+         float tipX = minNearer ? bounds.maxX() : bounds.minX();
+         if (Math.abs(tipX - rootX) < 0.001F) {
+            return null;
+         } else {
+            float base = (float)((double)(-Math.signum(tipX - rootX)) * Math.toRadians(40.0));
+            return new CatalogCosmeticRenderer.WingSwing(
+               base, CatalogCosmeticRenderer.wingInnerYaw(seconds), CatalogCosmeticRenderer.wingOuterYaw(seconds), rootX, tipX
+            );
+         }
+      }
+   }
 }

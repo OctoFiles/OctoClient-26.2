@@ -3,9 +3,9 @@ package dev.octoclient.module.cosmetics;
 import net.minecraft.network.chat.Component;
 
 public interface NameTextRenderState {
-    Component octoclient$getNameText();
+   Component octoclient$getNameText();
 
-    boolean octoclient$isNameTextAbove();
+   boolean octoclient$isNameTextAbove();
 
-    void octoclient$setNameText(Component text, boolean above);
+   void octoclient$setNameText(Component var1, boolean var2);
 }

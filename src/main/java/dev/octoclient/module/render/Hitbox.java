@@ -17,96 +17,85 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** Configurable world-space bounds and facing vectors for entity categories. */
 public class Hitbox extends Module {
-    private static Hitbox instance;
-    private final CategorySettings self = new CategorySettings("Self", 0xFF55FFFF);
-    private final CategorySettings players = new CategorySettings("Players", 0xFFFF5555);
-    private final CategorySettings mobs = new CategorySettings("Mobs", 0xFFFFAA33);
-    private final CategorySettings items = new CategorySettings("Items", 0xFF55FF55);
-    private final CategorySettings projectiles = new CategorySettings("Projectiles", 0xFFFFFF55);
-    private final CategorySettings experienceOrbs = new CategorySettings("Experience Orbs", 0xFF55FFAA);
+   private static Hitbox instance;
+   private final Hitbox.CategorySettings self = new Hitbox.CategorySettings("Self", -11141121);
+   private final Hitbox.CategorySettings players = new Hitbox.CategorySettings("Players", -43691);
+   private final Hitbox.CategorySettings mobs = new Hitbox.CategorySettings("Mobs", -21965);
+   private final Hitbox.CategorySettings items = new Hitbox.CategorySettings("Items", -11141291);
+   private final Hitbox.CategorySettings projectiles = new Hitbox.CategorySettings("Projectiles", -171);
+   private final Hitbox.CategorySettings experienceOrbs = new Hitbox.CategorySettings("Experience Orbs", -11141206);
 
-    public Hitbox() {
-        super("Hitbox", "Draw configurable outlines around entity categories",
-                ModuleCategory.SECRET, 'B');
-        self.addTo(this);
-        players.addTo(this);
-        mobs.addTo(this);
-        items.addTo(this);
-        projectiles.addTo(this);
-        experienceOrbs.addTo(this);
-        instance = this;
-    }
+   public Hitbox() {
+      super("Hitbox", "Draw configurable outlines around entity categories", ModuleCategory.SECRET, 'B');
+      this.self.addTo(this);
+      this.players.addTo(this);
+      this.mobs.addTo(this);
+      this.items.addTo(this);
+      this.projectiles.addTo(this);
+      this.experienceOrbs.addTo(this);
+      instance = this;
+   }
 
-    public static void submitWorldHitboxes(Minecraft client) {
-        Hitbox module = instance;
-        if (module == null || !module.isEnabled() || client.level == null || client.player == null) {
-            return;
-        }
-        for (Entity entity : client.level.entitiesForRendering()) {
-            CategorySettings settings = module.settingsFor(entity, client.player);
-            if (settings == null || !settings.visible.isEnabled()
-                    || (entity != client.player && entity.isInvisible())) {
-                continue;
+   public static void submitWorldHitboxes(Minecraft client) {
+      Hitbox module = instance;
+      if (module != null && module.isEnabled() && client.level != null && client.player != null) {
+         for (Entity entity : client.level.entitiesForRendering()) {
+            Hitbox.CategorySettings settings = module.settingsFor(entity, client.player);
+            if (settings != null && settings.visible.isEnabled() && (entity == client.player || !entity.isInvisible())) {
+               boolean targeted = settings.targetHighlight.isEnabled() && client.hitResult instanceof EntityHitResult hit && hit.getEntity() == entity;
+               int color = targeted ? settings.facingColor.getValue() : settings.color.getValue();
+               Gizmos.cuboid(entity.getBoundingBox(), GizmoStyle.stroke(color, settings.lineWidth.getFloat()));
+               if (settings.lookVector.isEnabled()) {
+                  Vec3 start = entity.getEyePosition();
+                  Vec3 end = start.add(entity.getLookAngle().scale(1.5));
+                  Gizmos.line(start, end, settings.facingColor.getValue(), settings.lineWidth.getFloat());
+               }
             }
-            boolean targeted = settings.targetHighlight.isEnabled()
-                    && client.hitResult instanceof EntityHitResult hit && hit.getEntity() == entity;
-            int color = targeted ? settings.facingColor.getValue() : settings.color.getValue();
-            Gizmos.cuboid(entity.getBoundingBox(), GizmoStyle.stroke(color, settings.lineWidth.getFloat()));
-            if (settings.lookVector.isEnabled()) {
-                Vec3 start = entity.getEyePosition();
-                Vec3 end = start.add(entity.getLookAngle().scale(1.5));
-                Gizmos.line(start, end, settings.facingColor.getValue(), settings.lineWidth.getFloat());
-            }
-        }
-    }
+         }
+      }
+   }
 
-    private CategorySettings settingsFor(Entity entity, Player localPlayer) {
-        if (entity == localPlayer) {
-            return self;
-        }
-        if (entity instanceof Player) {
-            return players;
-        }
-        if (entity instanceof ItemEntity) {
-            return items;
-        }
-        if (entity instanceof ExperienceOrb) {
-            return experienceOrbs;
-        }
-        if (entity instanceof Projectile) {
-            return projectiles;
-        }
-        return entity instanceof LivingEntity ? mobs : null;
-    }
+   private Hitbox.CategorySettings settingsFor(Entity entity, Player localPlayer) {
+      if (entity == localPlayer) {
+         return this.self;
+      } else if (entity instanceof Player) {
+         return this.players;
+      } else if (entity instanceof ItemEntity) {
+         return this.items;
+      } else if (entity instanceof ExperienceOrb) {
+         return this.experienceOrbs;
+      } else if (entity instanceof Projectile) {
+         return this.projectiles;
+      } else {
+         return entity instanceof LivingEntity ? this.mobs : null;
+      }
+   }
 
-    private static final class CategorySettings {
-        private final BooleanSetting visible;
-        private final NumberSetting lineWidth;
-        private final ColorSetting color;
-        private final BooleanSetting targetHighlight;
-        private final BooleanSetting lookVector;
-        private final ColorSetting facingColor;
+   private static final class CategorySettings {
+      private final BooleanSetting visible;
+      private final NumberSetting lineWidth;
+      private final ColorSetting color;
+      private final BooleanSetting targetHighlight;
+      private final BooleanSetting lookVector;
+      private final ColorSetting facingColor;
 
-        private CategorySettings(String category, int defaultColor) {
-            visible = new BooleanSetting(category + " Visible", "Render " + category.toLowerCase() + " hitboxes", false);
-            lineWidth = new NumberSetting(category + " Line Width", "Hitbox line thickness", 1.5, 0.5, 5, 0.25);
-            color = new ColorSetting(category + " Color", "Hitbox outline color", defaultColor);
-            targetHighlight = new BooleanSetting(category + " Target Highlight",
-                    "Use the facing color when this entity is targeted", true);
-            lookVector = new BooleanSetting(category + " Look Vector", "Draw the entity's facing direction", false);
-            facingColor = new ColorSetting(category + " Facing Color", "Facing vector and target highlight color",
-                    0xFFFFFFFF);
-        }
+      private CategorySettings(String category, int defaultColor) {
+         this.visible = new BooleanSetting(category + " Visible", "Render " + category.toLowerCase() + " hitboxes", false);
+         this.lineWidth = new NumberSetting(category + " Line Width", "Hitbox line thickness", 1.5, 0.5, 5.0, 0.25);
+         this.color = new ColorSetting(category + " Color", "Hitbox outline color", defaultColor);
+         this.targetHighlight = new BooleanSetting(category + " Target Highlight", "Use the facing color when this entity is targeted", true);
+         this.lookVector = new BooleanSetting(category + " Look Vector", "Draw the entity's facing direction", false);
+         this.facingColor = new ColorSetting(category + " Facing Color", "Facing vector and target highlight color", -1);
+      }
 
-        private void addTo(Hitbox module) {
-            module.addSetting(visible);
-            module.addSetting(lineWidth);
-            module.addSetting(color);
-            module.addSetting(targetHighlight);
-            module.addSetting(lookVector);
-            module.addSetting(facingColor);
-        }
-    }
+      private void addTo(Hitbox module) {
+         module.addSetting(this.visible);
+         module.addSetting(this.lineWidth);
+         module.addSetting(this.color);
+         module.addSetting(this.targetHighlight);
+         module.addSetting(this.lookVector);
+         module.addSetting(this.facingColor);
+      }
+   }
 }

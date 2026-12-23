@@ -1,0 +1,106 @@
+package com.nnpg.glazed.antivanish;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+import net.minecraft.resources.Identifier;
+
+public final class FaceSkins {
+   private static final HttpClient CLIENT = HttpClient.newHttpClient();
+   private static final Map<String, FaceSkins.Skin> FETCHED = new ConcurrentHashMap<>();
+   private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
+
+   private FaceSkins() {
+   }
+
+   public static FaceSkins.Skin get(UUID id, String name) {
+      Minecraft mc = Minecraft.getInstance();
+      ClientPacketListener connection = mc.getConnection();
+      if (connection != null) {
+         PlayerInfo info = id == null ? null : connection.getPlayerInfo(id);
+         if (info == null && name != null) {
+            for (PlayerInfo entry : connection.getOnlinePlayers()) {
+               if (entry.getProfile().name().equalsIgnoreCase(name)) {
+                  info = entry;
+                  break;
+               }
+            }
+         }
+
+         if (info != null) {
+            return new FaceSkins.Skin(info.getSkin().body().texturePath(), 64, 64, false);
+         }
+      }
+
+      if (name != null && !name.isBlank()) {
+         String key = name.trim().toLowerCase(Locale.ROOT);
+         FaceSkins.Skin cached = FETCHED.get(key);
+         if (cached != null) {
+            return cached;
+         }
+
+         preload(name);
+      }
+
+      UUID fallbackId = id != null ? id : UUID.nameUUIDFromBytes(String.valueOf(name).getBytes(StandardCharsets.UTF_8));
+      return new FaceSkins.Skin(DefaultPlayerSkin.get(fallbackId).body().texturePath(), 64, 64, true);
+   }
+
+   public static void preload(String name) {
+      if (name != null && !name.isBlank()) {
+         String trimmed = name.trim();
+         String key = trimmed.toLowerCase(Locale.ROOT);
+         if (!FETCHED.containsKey(key) && LOADING.add(key)) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("https://minotar.net/skin/" + URLEncoder.encode(trimmed, StandardCharsets.UTF_8)))
+               .header("User-Agent", "Mozilla/5.0")
+               .build();
+            CLIENT.sendAsync(request, BodyHandlers.ofByteArray()).thenAccept(response -> {
+               if (response.statusCode() != 200) {
+                  LOADING.remove(key);
+               } else {
+                  byte[] data = response.body();
+                  Minecraft.getInstance().execute(() -> {
+                     try (ByteArrayInputStream input = new ByteArrayInputStream(data)) {
+                        NativeImage image = NativeImage.read(input);
+                        int width = image.getWidth();
+                        int height = image.getHeight();
+                        Identifier id = Identifier.fromNamespaceAndPath("glazed", "anti_vanish/skin_" + Integer.toHexString(key.hashCode()));
+                        Minecraft.getInstance().getTextureManager().release(id);
+                        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "glazed anti vanish skin", image));
+                        FETCHED.put(key, new FaceSkins.Skin(id, width, height, false));
+                     } catch (Exception var9) {
+                     }
+
+                     LOADING.remove(key);
+                  });
+               }
+            }).exceptionally(error -> {
+               LOADING.remove(key);
+               return null;
+            });
+         }
+      }
+   }
+
+   public static boolean isReady(String name) {
+      return name != null && FETCHED.containsKey(name.trim().toLowerCase(Locale.ROOT));
+   }
+
+   public static record Skin(Identifier texture, int width, int height, boolean pending) {
+   }
+}

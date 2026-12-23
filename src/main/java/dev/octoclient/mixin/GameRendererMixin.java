@@ -1,60 +1,83 @@
 package dev.octoclient.mixin;
 
-import dev.octoclient.perf.FrametimeRecorder;
-import dev.octoclient.render.LiquidGlass;
-import dev.octoclient.module.render.OldAnimations;
+import com.mojang.blaze3d.vertex.PoseStack;
+import dev.octoclient.module.hud.PerformanceOverlay;
+import dev.octoclient.module.render.ColorSaturation;
 import dev.octoclient.module.render.NoHurtCam;
+import dev.octoclient.module.render.OldAnimations;
+import dev.octoclient.perf.FrametimeRecorder;
+import dev.octoclient.render.ColorSaturationPost;
+import dev.octoclient.render.DevCapture;
+import dev.octoclient.render.LiquidGlass;
 import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import com.mojang.blaze3d.vertex.PoseStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.At.Shift;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Copies the finished world framebuffer into the glass backdrop right before
- * the batched GUI pass runs. At this point no render pass is open, which is the
- * only place a texture-to-texture copy is allowed.
- */
-@Mixin(GameRenderer.class)
+@Mixin({GameRenderer.class})
 public class GameRendererMixin {
-    @Inject(method = "bobHurt(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V",
-            at = @At("HEAD"), cancellable = true)
-    private void octoclient$damageAnimation(CameraRenderState camera, PoseStack pose, CallbackInfo ci) {
-        if (NoHurtCam.shouldDisable() || !OldAnimations.damageAnimationEnabled()) {
-            ci.cancel();
-        }
-    }
+   @Inject(
+      method = {"bobHurt(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V"},
+      at = {@At("HEAD")},
+      cancellable = true
+   )
+   private void octoclient$damageAnimation(CameraRenderState camera, PoseStack pose, CallbackInfo ci) {
+      if (NoHurtCam.shouldDisable() || !OldAnimations.damageAnimationEnabled()) {
+         ci.cancel();
+      }
+   }
 
-    @Inject(
-            method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V",
-                    shift = At.Shift.BEFORE))
-    private void octoclient$captureLiquidGlassBackdrop(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
-        LiquidGlass.captureBackdrop();
-    }
+   @Inject(
+      method = {"render(Lnet/minecraft/client/DeltaTracker;Z)V"},
+      at = {@At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/gui/render/GuiRenderer;render()V",
+         shift = Shift.BEFORE
+      )}
+   )
+   private void octoclient$captureLiquidGlassBackdrop(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+      LiquidGlass.captureBackdrop();
+   }
 
-    @Inject(
-            method = "render(Lnet/minecraft/client/DeltaTracker;Z)V",
-            at = @At("RETURN"))
-    private void octoclient$devCapture(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
-        dev.octoclient.render.DevCapture.tick();
-    }
+   @Inject(
+      method = {"render(Lnet/minecraft/client/DeltaTracker;Z)V"},
+      at = {@At(
+         value = "INVOKE",
+         target = "Lnet/minecraft/client/renderer/LevelRenderer;doEntityOutline()V",
+         shift = Shift.AFTER
+      )}
+   )
+   private void octoclient$applyColorSaturation(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+      Minecraft mc = Minecraft.getInstance();
+      if (mc.level == null || !mc.isGameLoadFinished()) {
+         return;
+      }
 
-    /**
-     * Frame boundary for the Phase 0 harness. {@code GameRenderer.render} runs
-     * once per rendered frame on the render thread - including frames where the
-     * HUD is skipped - so the recorded deltas are real frame times instead of
-     * HUD draw intervals. Idle unless a run was started with {@code /octoperf}.
-     */
-    @Inject(method = "render(Lnet/minecraft/client/DeltaTracker;Z)V", at = @At("HEAD"))
-    private void octoclient$sampleFrame(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
-        FrametimeRecorder.get().onFrame(net.minecraft.client.Minecraft.getInstance());
-        // No-op unless the optional performance overlay is switched on.
-        dev.octoclient.module.hud.PerformanceOverlay.sampleFrame();
-    }
+      ColorSaturation saturation = ColorSaturation.active();
+      if (saturation != null) {
+         ColorSaturationPost.apply(saturation.saturationStrength(), saturation.contrast(), saturation.brightness(), saturation.hueShift());
+      }
+   }
+
+   @Inject(
+      method = {"render(Lnet/minecraft/client/DeltaTracker;Z)V"},
+      at = {@At("RETURN")}
+   )
+   private void octoclient$devCapture(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+      DevCapture.tick();
+   }
+
+   @Inject(
+      method = {"render(Lnet/minecraft/client/DeltaTracker;Z)V"},
+      at = {@At("HEAD")}
+   )
+   private void octoclient$sampleFrame(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+      FrametimeRecorder.get().onFrame(Minecraft.getInstance());
+      PerformanceOverlay.sampleFrame();
+   }
 }

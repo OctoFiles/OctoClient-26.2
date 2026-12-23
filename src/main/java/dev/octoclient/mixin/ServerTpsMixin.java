@@ -8,10 +8,13 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(ClientPacketListener.class)
+@Mixin({ClientPacketListener.class})
 public class ServerTpsMixin {
-    @Inject(method = "handleSetTime", at = @At("HEAD"))
-    private void octoclient$trackServerTime(ClientboundSetTimePacket packet, CallbackInfo ci) {
-        ServerTpsTracker.onTimeUpdate(packet.gameTime());
-    }
+   @Inject(
+      method = {"handleSetTime"},
+      at = {@At("HEAD")}
+   )
+   private void octoclient$trackServerTime(ClientboundSetTimePacket packet, CallbackInfo ci) {
+      ServerTpsTracker.onTimeUpdate(packet.gameTime());
+   }
 }

@@ -11,22 +11,23 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(HumanoidModel.class)
+@Mixin({HumanoidModel.class})
 public abstract class OldSneakAnimationMixin {
-    @Shadow
-    @Final
-    public ModelPart body;
+   @Shadow
+   @Final
+   public ModelPart body;
+   @Shadow
+   @Final
+   public ModelPart head;
 
-    @Shadow
-    @Final
-    public ModelPart head;
-
-    @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/HumanoidRenderState;)V",
-            at = @At("RETURN"))
-    private void octoclient$flattenLegacySneak(HumanoidRenderState state, CallbackInfo ci) {
-        if (OldAnimations.oldSneakAnimationEnabled() && state.isCrouching) {
-            body.xRot = 0f;
-            head.y = 0f;
-        }
-    }
+   @Inject(
+      method = {"setupAnim(Lnet/minecraft/client/renderer/entity/state/HumanoidRenderState;)V"},
+      at = {@At("RETURN")}
+   )
+   private void octoclient$flattenLegacySneak(HumanoidRenderState state, CallbackInfo ci) {
+      if (OldAnimations.oldSneakAnimationEnabled() && state.isCrouching) {
+         this.body.xRot = 0.0F;
+         this.head.y = 0.0F;
+      }
+   }
 }

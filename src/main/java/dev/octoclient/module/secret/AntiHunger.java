@@ -6,93 +6,88 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Pos;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action;
 import net.minecraft.world.entity.player.Player;
 
-/**
- * Port of Meteor's AntiHunger. Reduces (does NOT remove) hunger consumption.
- * The packet transform is called from the send mixin.
- */
 public class AntiHunger extends Module implements Module.Tickable {
-    private static AntiHunger instance;
+   private static AntiHunger instance;
+   private final BooleanSetting sprint = new BooleanSetting("sprint", "Spoofs sprinting packets.", true);
+   private final BooleanSetting onGround = new BooleanSetting("on-ground", "Spoofs the onGround flag.", true);
+   private boolean lastOnGround;
+   private boolean ignorePacket;
 
-    private final BooleanSetting sprint = new BooleanSetting("sprint",
-            "Spoofs sprinting packets.", true);
-    private final BooleanSetting onGround = new BooleanSetting("on-ground",
-            "Spoofs the onGround flag.", true);
+   public AntiHunger() {
+      super("AntiHunger", "Reduces hunger consumption.", 'H');
+      this.addSetting(this.sprint);
+      this.addSetting(this.onGround);
+      instance = this;
+   }
 
-    private boolean lastOnGround;
-    private boolean ignorePacket;
+   @Override
+   protected void onEnable() {
+      Minecraft client = Minecraft.getInstance();
+      if (client.player != null) {
+         this.lastOnGround = client.player.onGround();
+      }
+   }
 
-    public AntiHunger() {
-        super("AntiHunger", "Reduces hunger consumption.", 'H');
-        addSetting(sprint);
-        addSetting(onGround);
-        instance = this;
-    }
+   @Override
+   public void onTick(Minecraft client) {
+      Player player = client.player;
+      if (player != null) {
+         if (player.onGround() && !this.lastOnGround && this.onGround.isEnabled()) {
+            this.ignorePacket = true;
+         }
 
-    @Override
-    protected void onEnable() {
-        Minecraft client = Minecraft.getInstance();
-        if (client.player != null) {
-            lastOnGround = client.player.onGround();
-        }
-    }
+         this.lastOnGround = player.onGround();
+      }
+   }
 
-    @Override
-    public void onTick(Minecraft client) {
-        Player player = client.player;
-        if (player == null) {
-            return;
-        }
-        if (player.onGround() && !lastOnGround && onGround.isEnabled()) {
-            ignorePacket = true;
-        }
-        lastOnGround = player.onGround();
-    }
-
-    /**
-     * @return the packet that should be sent instead, or {@code null} to cancel it.
-     */
-    public static Packet<?> transform(Packet<?> packet, Minecraft client) {
-        AntiHunger module = instance;
-        if (module == null || !module.isEnabled() || client.player == null) {
-            return packet;
-        }
-        Player player = client.player;
-        if (player.isPassenger() || player.isInWater() || player.isUnderWater()) {
-            return packet;
-        }
-        if (packet instanceof ServerboundPlayerCommandPacket command && module.sprint.isEnabled()
-                && command.getAction() == ServerboundPlayerCommandPacket.Action.START_SPRINTING) {
-            return null;
-        }
-        if (packet instanceof ServerboundMovePlayerPacket move && module.onGround.isEnabled()
-                && player.onGround() && player.fallDistance <= 0.0
-                && client.gameMode != null && !client.gameMode.isDestroying()) {
-            if (module.ignorePacket) {
-                module.ignorePacket = false;
-                return packet;
+   public static Packet<?> transform(Packet<?> packet, Minecraft client) {
+      AntiHunger module = instance;
+      if (module != null && module.isEnabled() && client.player != null) {
+         Player player = client.player;
+         if (!player.isPassenger() && !player.isInWater() && !player.isUnderWater()) {
+            if (packet instanceof ServerboundPlayerCommandPacket command && module.sprint.isEnabled() && command.getAction() == Action.START_SPRINTING) {
+               return null;
             }
-            if (move.isOnGround()) {
-                return spoof(move);
-            }
-        }
-        return packet;
-    }
 
-    private static Packet<?> spoof(ServerboundMovePlayerPacket move) {
-        boolean collision = move.horizontalCollision();
-        if (move instanceof ServerboundMovePlayerPacket.Pos pos) {
-            return new ServerboundMovePlayerPacket.Pos(pos.getX(0), pos.getY(0), pos.getZ(0),
-                    false, collision);
-        }
-        if (move instanceof ServerboundMovePlayerPacket.PosRot posRot) {
-            return new ServerboundMovePlayerPacket.PosRot(posRot.getX(0), posRot.getY(0),
-                    posRot.getZ(0), posRot.getYRot(0), posRot.getXRot(0), false, collision);
-        }
-        if (move instanceof ServerboundMovePlayerPacket.Rot rot) {
-            return new ServerboundMovePlayerPacket.Rot(rot.getYRot(0), rot.getXRot(0), false, collision);
-        }
-        return move;
-    }
+            if (packet instanceof ServerboundMovePlayerPacket move
+               && module.onGround.isEnabled()
+               && player.onGround()
+               && player.fallDistance <= 0.0
+               && client.gameMode != null
+               && !client.gameMode.isDestroying()) {
+               if (module.ignorePacket) {
+                  module.ignorePacket = false;
+                  return packet;
+               }
+
+               if (move.isOnGround()) {
+                  return spoof(move);
+               }
+            }
+
+            return packet;
+         } else {
+            return packet;
+         }
+      } else {
+         return packet;
+      }
+   }
+
+   private static Packet<?> spoof(ServerboundMovePlayerPacket move) {
+      boolean collision = move.horizontalCollision();
+      if (move instanceof Pos pos) {
+         return new Pos(pos.getX(0.0), pos.getY(0.0), pos.getZ(0.0), false, collision);
+      } else if (move instanceof PosRot posRot) {
+         return new PosRot(posRot.getX(0.0), posRot.getY(0.0), posRot.getZ(0.0), posRot.getYRot(0.0F), posRot.getXRot(0.0F), false, collision);
+      } else {
+         return (Packet<?>)(move instanceof Rot rot ? new Rot(rot.getYRot(0.0F), rot.getXRot(0.0F), false, collision) : move);
+      }
+   }
 }

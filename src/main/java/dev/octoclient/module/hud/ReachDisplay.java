@@ -1,45 +1,40 @@
 package dev.octoclient.module.hud;
 
 import dev.octoclient.module.setting.NumberSetting;
-import dev.octoclient.ui.Theme;
+import java.util.Locale;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 
-import java.util.Locale;
-
-/** Distance of the last hit, ported from NoRisk's reach display. */
 public class ReachDisplay extends HudModule {
-    private final NumberSetting showFor =
-            new NumberSetting("Show For", "Seconds the distance stays visible", 3.0, 1.0, 10.0, 0.5);
+   private final NumberSetting showFor = new NumberSetting("Show For", "Seconds the distance stays visible", 3.0, 1.0, 10.0, 0.5);
+   private double reach;
+   private long lastHit;
 
-    private double reach;
-    private long lastHit;
+   public ReachDisplay() {
+      super("Reach", "Distance of your last hit", 'R');
+      this.addSetting(this.showFor);
+      this.x = 4.0F;
+      this.y = 210.0F;
+      AttackEntityCallback.EVENT.register((AttackEntityCallback)(player, level, hand, entity, hitResult) -> {
+         if (this.isEnabled() && player != null && entity instanceof LivingEntity && entity != player) {
+            this.reach = (double)player.distanceTo(entity);
+            this.lastHit = System.currentTimeMillis();
+         }
 
-    public ReachDisplay() {
-        super("Reach", "Distance of your last hit", 'R');
-        addSetting(showFor);
-        this.x = 4;
-        this.y = 210;
-        AttackEntityCallback.EVENT.register((player, level, hand, entity, hitResult) -> {
-            if (isEnabled() && player != null && entity instanceof LivingEntity && entity != player) {
-                reach = player.distanceTo(entity);
-                lastHit = System.currentTimeMillis();
-            }
-            return InteractionResult.PASS;
-        });
-    }
+         return InteractionResult.PASS;
+      });
+   }
 
-    @Override
-    protected void onDisable() {
-        lastHit = 0;
-    }
+   @Override
+   protected void onDisable() {
+      this.lastHit = 0L;
+   }
 
-    @Override
-    public void render(HudDrawContext ctx, float tickDelta) {
-        if (lastHit == 0 || System.currentTimeMillis() - lastHit > (long) (showFor.getFloat() * 1000f)) {
-            return;
-        }
-        chip(ctx, String.format(Locale.ROOT, "%.2f m", reach), Theme.TEXT_SECONDARY);
-    }
+   @Override
+   public void render(HudDrawContext ctx, float tickDelta) {
+      if (this.lastHit != 0L && System.currentTimeMillis() - this.lastHit <= (long)(this.showFor.getFloat() * 1000.0F)) {
+         this.pxStat(ctx, "target", String.format(Locale.ROOT, "%.2f", this.reach), "m", PX_TEXT);
+      }
+   }
 }

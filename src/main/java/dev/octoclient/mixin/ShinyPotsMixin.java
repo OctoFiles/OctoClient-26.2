@@ -7,12 +7,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(ItemStack.class)
+@Mixin({ItemStack.class})
 public class ShinyPotsMixin {
-    @Inject(method = "hasFoil", at = @At("HEAD"), cancellable = true)
-    private void octoclient$addPotionGlint(CallbackInfoReturnable<Boolean> cir) {
-        if (ShinyPots.shouldGlow((ItemStack) (Object) this)) {
-            cir.setReturnValue(true);
-        }
-    }
+   @Inject(
+      method = {"hasFoil"},
+      at = {@At("HEAD")},
+      cancellable = true
+   )
+   private void octoclient$addPotionGlint(CallbackInfoReturnable<Boolean> cir) {
+      if (ShinyPots.shouldGlow((ItemStack)this)) {
+         cir.setReturnValue(true);
+      }
+   }
 }
