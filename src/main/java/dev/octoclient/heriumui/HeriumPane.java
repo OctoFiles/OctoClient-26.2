@@ -48,6 +48,11 @@ final class HeriumPane {
          this.scrollTarget = 0.0F;
          this.dragging = null;
          this.binding = null;
+         this.hits.clear();
+         this.boxX = 0;
+         this.boxY = 0;
+         this.boxW = 0;
+         this.boxH = 0;
       }
    }
 
@@ -222,6 +227,10 @@ final class HeriumPane {
    }
 
    boolean click(double mouseX, double mouseY, int button, boolean doubleClick) {
+      if (this.module == null) {
+         return false;
+      }
+
       if (this.binding != null) {
          int mouseKey = dev.octoclient.util.KeyState.mouseCode(button);
          if (mouseKey != 0) {

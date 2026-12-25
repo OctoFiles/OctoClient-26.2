@@ -161,6 +161,21 @@ public class OctoClient implements ClientModInitializer {
       hideBundledModsInModMenu();
       ConfigManager.load();
 
+      // One-time default switch: the old default style was Herium; the Corz style is the new default.
+      // Users can still pick Herium again in Settings after this runs once.
+      try {
+         java.nio.file.Path corzDefaultMarker = net.fabricmc.loader.api.FabricLoader.getInstance()
+            .getConfigDir()
+            .resolve("octoclient.corz-default");
+         if (!java.nio.file.Files.exists(corzDefaultMarker)) {
+            if (ClientSettings.RSHIFT_HERIUM.equals(ClientSettings.rshiftMenuStyle())) {
+               ClientSettings.setRshiftMenuStyle(ClientSettings.RSHIFT_CORZ);
+            }
+            java.nio.file.Files.writeString(corzDefaultMarker, "1");
+         }
+      } catch (Throwable ignored) {
+      }
+
       if (freshInstall) {
          int turnedOff = 0;
 
