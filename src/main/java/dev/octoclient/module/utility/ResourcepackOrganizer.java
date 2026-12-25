@@ -1,5 +1,7 @@
 package dev.octoclient.module.utility;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.BooleanSetting;
@@ -65,7 +67,7 @@ public class ResourcepackOrganizer extends Module implements Module.Tickable {
 
          for (int i = 0; i < this.keys.length; i++) {
             int keyCode = this.keys[i].getKeyCode();
-            boolean down = keyCode != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), keyCode);
+            boolean down = keyCode != 0 && KeyState.isDown(keyCode);
             if (down && !this.wasDown[i]) {
                this.applyPreset(client, i);
             }

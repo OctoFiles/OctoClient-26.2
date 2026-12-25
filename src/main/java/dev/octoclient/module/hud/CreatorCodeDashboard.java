@@ -1,5 +1,7 @@
 package dev.octoclient.module.hud;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.KeybindSetting;
@@ -53,7 +55,7 @@ public class CreatorCodeDashboard extends HudModule implements Module.Tickable {
 
          for (int i = 0; i < bindings.length; i++) {
             int key = bindings[i].getKeyCode();
-            boolean down = key != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
+            boolean down = key != 0 && KeyState.isDown(key);
             if (down && !this.wasDown[i]) {
                counters[i].setRaw(counters[i].getSnapped() + 1.0);
             }

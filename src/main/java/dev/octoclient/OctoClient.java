@@ -1,5 +1,7 @@
 package dev.octoclient;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.InputConstants.Type;
 import dev.octoclient.config.ConfigManager;
@@ -370,7 +372,7 @@ public class OctoClient implements ClientModInitializer {
       if (this.rshiftMenuKey != null) {
          InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(this.rshiftMenuKey);
          if (key.getType() == Type.KEYSYM && key.getValue() != -1) {
-            keyDown = InputConstants.isKeyDown(client.getWindow(), key.getValue());
+            keyDown = KeyState.isDown(key.getValue());
          }
       }
 

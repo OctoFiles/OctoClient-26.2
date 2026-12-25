@@ -1,5 +1,7 @@
 package dev.octoclient.module.render;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.ModuleCategory;
@@ -52,7 +54,7 @@ public class Zoom extends Module implements Module.Tickable {
 
    @Override
    public void onTick(Minecraft client) {
-      boolean held = this.zoomKey.getKeyCode() != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), this.zoomKey.getKeyCode());
+      boolean held = this.zoomKey.getKeyCode() != 0 && KeyState.isDown(this.zoomKey.getKeyCode());
       boolean requested = held && client.gui.screen() == null && client.level != null;
       if (requested && !this.zoomed) {
          this.beginZoom(client);

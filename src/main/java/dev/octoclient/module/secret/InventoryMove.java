@@ -1,5 +1,7 @@
 package dev.octoclient.module.secret;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.BooleanSetting;
@@ -54,6 +56,6 @@ public class InventoryMove extends Module implements Module.Tickable {
    }
 
    private static boolean key(long window, int key) {
-      return InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
+      return KeyState.isDown(key);
    }
 }

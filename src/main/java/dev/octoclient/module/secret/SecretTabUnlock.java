@@ -1,5 +1,7 @@
 package dev.octoclient.module.secret;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.OctoClient;
 import java.util.List;
@@ -65,7 +67,7 @@ public final class SecretTabUnlock {
             }
 
             for (int i = 0; i < ARROW_KEYS.length; i++) {
-               boolean down = InputConstants.isKeyDown(client.getWindow(), ARROW_KEYS[i]);
+               boolean down = KeyState.isDown(ARROW_KEYS[i]);
                boolean pressed = down && !wasDown[i];
                wasDown[i] = down;
                if (pressed && canEnter) {

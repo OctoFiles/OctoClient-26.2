@@ -216,7 +216,13 @@ final class HeriumPane {
 
    boolean click(double mouseX, double mouseY, int button, boolean doubleClick) {
       if (this.binding != null) {
+         int mouseKey = dev.octoclient.util.KeyState.mouseCode(button);
+         if (mouseKey != 0) {
+            this.binding.setValue(mouseKey);
+            ConfigManager.save();
+         }
          this.binding = null;
+         this.swallowUntil = System.currentTimeMillis() + 150L;
          return true;
       }
 

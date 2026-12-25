@@ -1,5 +1,7 @@
 package dev.octoclient.module.utility;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.KeybindSetting;
@@ -23,7 +25,7 @@ public class McReal extends Module implements Module.Tickable {
    @Override
    public void onTick(Minecraft client) {
       if (client.gui.screen() == null && this.openKey.getKeyCode() != 0) {
-         boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), this.openKey.getKeyCode());
+         boolean down = KeyState.isDown(this.openKey.getKeyCode());
          if (down && !this.wasDown) {
             client.setScreenAndShow(new McRealScreen(this.screenshotFolder()));
          }

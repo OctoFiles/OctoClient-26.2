@@ -1,5 +1,7 @@
 package dev.octoclient.module.utility;
 
+import dev.octoclient.util.KeyState;
+
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -95,7 +97,7 @@ public class Autotext extends Module implements Module.Tickable {
 
          for (Autotext.Entry entry : this.entries) {
             int keyCode = entry.key.getKeyCode();
-            boolean down = entry.enabled.isEnabled() && keyCode != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), keyCode);
+            boolean down = entry.enabled.isEnabled() && keyCode != 0 && KeyState.isDown(keyCode);
             if (down && !entry.wasDown) {
                String text = entry.message.getValue().trim();
                if (!text.isEmpty()) {

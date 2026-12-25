@@ -1,5 +1,7 @@
 package dev.octoclient.module.render;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.InputConstants.Key;
 import dev.octoclient.mixin.KeyMappingAccessor;
@@ -135,7 +137,7 @@ public class TabEditor extends Module implements Module.Tickable {
          this.tabToggled = false;
       } else {
          Key bound = ((KeyMappingAccessor)client.options.keyPlayerList).octoclient$getKey();
-         boolean down = bound != null && !bound.equals(InputConstants.UNKNOWN) && InputConstants.isKeyDown(client.getWindow(), bound.getValue());
+         boolean down = bound != null && !bound.equals(InputConstants.UNKNOWN) && KeyState.isDown(bound.getValue());
          if (down && !this.keyWasHeld) {
             this.tabToggled = !this.tabToggled;
          }

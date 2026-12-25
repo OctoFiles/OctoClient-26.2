@@ -109,7 +109,7 @@ public final class ModuleSettingsAccordion {
       }
    }
 
-   public static boolean mouseClicked(double mouseX, double mouseY, int button) {
+   private static boolean mouseClickedPanel(double mouseX, double mouseY, int button) {
       String moduleName = OctoMenuState.INSTANCE.getSettingsModule();
       if (ClientSettings.popupSettingsEnabled() || moduleName == null) {
          return false;
@@ -190,6 +190,19 @@ public final class ModuleSettingsAccordion {
 
       ConfigManager.save();
       return true;
+   }
+
+   public static boolean mouseClicked(double mouseX, double mouseY, int button) {
+      if (pendingKeybind != null) {
+         int mouseKey = dev.octoclient.util.KeyState.mouseCode(button);
+         if (mouseKey != 0) {
+            pendingKeybind.setValue(Integer.valueOf(mouseKey));
+            pendingKeybind = null;
+            ConfigManager.save();
+         }
+         return true;
+      }
+      return mouseClickedPanel(mouseX, mouseY, button);
    }
 
    public static boolean keyPressed(KeyEvent event) {

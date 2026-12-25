@@ -703,7 +703,7 @@ public final class PurxiyModule extends Module {
          if (this.moduleTarget != null) {
             try {
                int key = (int)number(purxiyKey.invoke(this.moduleTarget));
-               return key < 0 ? 0 : key;
+               return key == -1 ? 0 : key;
             } catch (Throwable ignored) {
                return 0;
             }
@@ -711,7 +711,7 @@ public final class PurxiyModule extends Module {
 
          if (this.settingTarget != null) {
             int key = (int)number(invokeNoArg(this.settingTarget, "get"));
-            return key < 0 ? 0 : key;
+            return key == -1 ? 0 : key;
          }
 
          return super.getValue();
@@ -721,7 +721,7 @@ public final class PurxiyModule extends Module {
       public Integer getDefaultValue() {
          if (this.settingTarget != null) {
             int key = (int)number(purxiyDefault(this.settingTarget));
-            return key < 0 ? 0 : key;
+            return key == -1 ? 0 : key;
          }
          return 0;
       }
@@ -729,7 +729,7 @@ public final class PurxiyModule extends Module {
       @Override
       public void setValue(Integer value) {
          int key = value == null ? 0 : value;
-         int stored = key <= 0 ? -1 : key;
+         int stored = key == 0 || key == -1 ? -1 : key;
          if (this.moduleTarget != null) {
             try {
                setPurxiyKey.invoke(this.moduleTarget, stored);

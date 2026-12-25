@@ -757,7 +757,7 @@ public final class HeriumPanelScreen extends Screen {
       this.toggle(var1, var14, var4 + 7.0F, var9);
       float var15 = var14 - 8.0F;
       boolean var7 = var2 == this.binding;
-      if (var7 || var2.getKey() >= 0) {
+      if (var7 || var2.getKey() != -1) {
          String var17 = var7 ? "..." : MenuKit.keyName(var2.getKey()).toUpperCase(Locale.ROOT);
          float var18 = width(var17, "geist-semibold.ttf", 6.4F) + 10.0F;
          Smooth.rect(var1, Math.round(var15 - var18), var11 + 7, Math.round(var18), 12, 4, this.c(var7 ? MenuKit.withAlpha(var13, 90) : 352321535));
@@ -932,7 +932,16 @@ public final class HeriumPanelScreen extends Screen {
       }
 
       if (this.binding != null) {
+         int mouseKey = dev.octoclient.util.KeyState.mouseCode(var8);
+         if (mouseKey != 0) {
+            this.binding.setKey(mouseKey);
+            UiSounds.keybind(true);
+         } else {
+            UiSounds.keybind(false);
+         }
          this.binding = null;
+         this.swallowUntil = System.currentTimeMillis() + 150L;
+         ConfigManager.save();
          return true;
       }
 
@@ -1136,7 +1145,7 @@ public final class HeriumPanelScreen extends Screen {
          }
       } else {
          this.binding.setKey(var2 != 256 && var2 != 259 && var2 != 261 ? var2 : -1);
-         UiSounds.keybind(this.binding.getKey() >= 0);
+         UiSounds.keybind(this.binding.getKey() != -1);
          this.binding = null;
          this.swallowUntil = System.currentTimeMillis() + 150L;
          ConfigManager.save();

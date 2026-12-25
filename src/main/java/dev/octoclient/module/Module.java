@@ -1,5 +1,7 @@
 package dev.octoclient.module;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.config.ConfigManager;
 import dev.octoclient.module.setting.ActionSetting;
@@ -241,7 +243,7 @@ public abstract class Module {
       if (key == 0) {
          this.toggleKeyWasDown = false;
       } else {
-         boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
+         boolean down = KeyState.isDown(key);
          if (down && !this.toggleKeyWasDown && allowToggle) {
             this.holdEnabled = false;
             this.toggle();
@@ -254,7 +256,7 @@ public abstract class Module {
       if (hold == 0) {
          this.holdKeyWasDown = false;
       } else {
-         boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), hold);
+         boolean down = KeyState.isDown(hold);
          if (down && !this.holdKeyWasDown && allowToggle) {
             this.holdKeyWasDown = true;
             if (!this.enabled) {

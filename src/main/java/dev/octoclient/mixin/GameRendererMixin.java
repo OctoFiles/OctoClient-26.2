@@ -79,5 +79,6 @@ public class GameRendererMixin {
    private void octoclient$sampleFrame(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
       FrametimeRecorder.get().onFrame(Minecraft.getInstance());
       PerformanceOverlay.sampleFrame();
+      dev.octoclient.perf.PerfGuard.onFrame();
    }
 }

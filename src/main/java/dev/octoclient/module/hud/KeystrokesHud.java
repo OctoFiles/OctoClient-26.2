@@ -1,5 +1,7 @@
 package dev.octoclient.module.hud;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.OctoClient;
 import dev.octoclient.module.setting.ActionSetting;
@@ -339,7 +341,7 @@ public class KeystrokesHud extends HudModule {
          for (int col = 0; col < KEYBOARD_CODES[row].length; col++) {
             int code = KEYBOARD_CODES[row][col];
             int kw = Math.round(KEYBOARD_WEIGHTS[row][col] * unit);
-            boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), code);
+            boolean down = KeyState.isDown(code);
             float a = this.keyboardAnims.getOrDefault(code, 0.0F);
             a = Anim.approach(a, down ? 1.0F : 0.0F, step, dt);
             this.keyboardAnims.put(code, a);

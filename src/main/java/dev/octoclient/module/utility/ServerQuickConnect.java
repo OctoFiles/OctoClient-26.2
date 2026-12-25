@@ -1,5 +1,7 @@
 package dev.octoclient.module.utility;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.KeybindSetting;
@@ -45,7 +47,7 @@ public class ServerQuickConnect extends Module implements Module.Tickable {
       long window = client.getWindow().handle();
 
       for (int i = 0; i < this.keys.length; i++) {
-         boolean down = this.keys[i].getKeyCode() != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), this.keys[i].getKeyCode());
+         boolean down = this.keys[i].getKeyCode() != 0 && KeyState.isDown(this.keys[i].getKeyCode());
          if (down && !this.wasDown[i]) {
             this.connect(client, i);
          }

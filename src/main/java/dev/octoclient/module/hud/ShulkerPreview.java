@@ -1,5 +1,7 @@
 package dev.octoclient.module.hud;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.BooleanSetting;
@@ -38,7 +40,7 @@ public class ShulkerPreview extends Module implements Module.Tickable {
          return true;
       } else {
          int key = instance.previewKey.getKeyCode();
-         return key != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
+         return key != 0 && KeyState.isDown(key);
       }
    }
 
@@ -49,7 +51,7 @@ public class ShulkerPreview extends Module implements Module.Tickable {
    @Override
    public void onTick(Minecraft client) {
       int code = openKeyCode();
-      boolean down = code != 0 && client.getWindow() != null && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), code);
+      boolean down = code != 0 && client.getWindow() != null && KeyState.isDown(code);
       if (down && !this.keyWasDown && client.gui.screen() == null && client.player != null) {
          ItemStack main = client.player.getMainHandItem();
          ItemStack off = client.player.getOffhandItem();

@@ -1,5 +1,7 @@
 package dev.octoclient.module.secret;
 
+import dev.octoclient.util.KeyState;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.InputConstants.Key;
 import com.mojang.blaze3d.platform.InputConstants.Type;
@@ -35,6 +37,6 @@ public class AutoWalk extends Module implements Module.Tickable {
 
    private static boolean isPhysicalKeyDown(Minecraft client, KeyMapping mapping) {
       Key key = ((KeyMappingAccessor)mapping).octoclient$getKey();
-      return key.getType() == Type.KEYSYM && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key.getValue());
+      return key.getType() == Type.KEYSYM && KeyState.isDown(key.getValue());
    }
 }

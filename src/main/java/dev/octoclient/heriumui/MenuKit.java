@@ -183,7 +183,7 @@ final class MenuKit {
    }
 
    static void background(GuiGraphics context, Minecraft client, int width, int height, float alpha, boolean blur) {
-      if (blur) {
+      if (blur && !dev.octoclient.perf.PerfGuard.lowPower()) {
          context.blurBeforeThisStratum();
       }
 
@@ -220,6 +220,9 @@ final class MenuKit {
    }
 
    static String keyName(int key) {
+      if (dev.octoclient.util.KeyState.isMouseKey(key)) {
+         return dev.octoclient.util.KeyState.mouseName(key);
+      }
       return key < 0 ? "None" : Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
    }
 

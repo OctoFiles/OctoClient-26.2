@@ -38,11 +38,11 @@ public final class HModule {
 
    public int getKey() {
       int code = this.backing.toggleKeySetting().getKeyCode();
-      return code <= 0 ? -1 : code;
+      return code == 0 ? -1 : code;
    }
 
    public void setKey(int key) {
-      this.backing.toggleKeySetting().setValue(key <= 0 ? 0 : key);
+      this.backing.toggleKeySetting().setValue(key == 0 || key == -1 ? 0 : key);
    }
 
    public boolean bindable() {

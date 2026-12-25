@@ -211,7 +211,7 @@ public class ClientSettings extends Module {
       List.of("Every Frame", "Every 2nd Frame", "Every 3rd Frame")
    );
    private final ModeSetting blurQuality = new ModeSetting(
-      "Blur Quality", "Backdrop frost quality: High samples the full disc, Low is the cheapest", "High", List.of("High", "Medium", "Low")
+      "Blur Quality", "Backdrop frost quality: High samples the full disc, Low is the cheapest", "Medium", List.of("High", "Medium", "Low")
    );
    private final NumberSetting blurRadius = new NumberSetting("Blur Radius", "Radius of the dashboard frost; a wider frost costs more", 1.0, 0.2, 2.5, 0.1);
    private final ModeSetting fpsAveraging = new ModeSetting(
@@ -418,11 +418,11 @@ public class ClientSettings extends Module {
    }
 
    public static boolean liquidGlassEnabled() {
-      return instance != null && instance.liquidGlass.isEnabled();
+      return instance != null && instance.liquidGlass.isEnabled() && !dev.octoclient.perf.PerfGuard.lowPower();
    }
 
    public static boolean hudRefractionEnabled() {
-      return instance != null && instance.hudRefraction.isEnabled();
+      return instance != null && instance.hudRefraction.isEnabled() && !dev.octoclient.perf.PerfGuard.lowPower();
    }
 
    public static boolean hudFrosted() {
@@ -647,12 +647,12 @@ public class ClientSettings extends Module {
          return 2;
       } else {
          String var0 = instance.glassRefresh.getValue();
-
-         return switch (var0) {
+         int interval = switch (var0) {
             case "Every Frame" -> 1;
             case "Every 3rd Frame" -> 3;
             default -> 2;
          };
+         return dev.octoclient.perf.PerfGuard.lowPower() ? Math.max(3, interval) : interval;
       }
    }
 
@@ -661,12 +661,12 @@ public class ClientSettings extends Module {
          return 1.0F;
       } else {
          String var0 = instance.blurQuality.getValue();
-
-         return switch (var0) {
+         float scale = switch (var0) {
             case "Low" -> 0.35F;
             case "Medium" -> 0.6F;
             default -> 1.0F;
          };
+         return dev.octoclient.perf.PerfGuard.lowPower() ? Math.min(scale, 0.35F) : scale;
       }
    }
 
