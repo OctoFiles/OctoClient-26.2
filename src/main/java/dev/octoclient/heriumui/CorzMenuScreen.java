@@ -5,8 +5,6 @@ import dev.octoclient.OctoClient;
 import dev.octoclient.config.ConfigManager;
 import dev.octoclient.menu.OctoMenuScreen;
 import dev.octoclient.menu.OctoMenuState;
-import dev.octoclient.module.cosmetics.CosmeticKind;
-import dev.octoclient.module.cosmetics.CosmeticPart;
 import dev.octoclient.module.secret.SecretTabUnlock;
 import dev.octoclient.module.settings.ClientSettings;
 import java.util.ArrayList;
@@ -20,67 +18,147 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import org.joml.Matrix3x2fStack;
 
+/**
+ * Corz menu style of the Right Shift menu.
+ * Layout and animations follow the CorzClient RShift menu: 620x360 panel, left icon sidebar,
+ * search bar and two-column module cards with inline settings. Only OctoClient modules are shown.
+ */
 public final class CorzMenuScreen extends Screen {
+   private static final int PW = 620;
+   private static final int PH = 360;
+   private static final int PR = 12;
+   private static final int SIDE_X = 6;
+   private static final int SIDE_Y = 6;
+   private static final int SIDE_W = 128;
+   private static final int SIDE_H = 348;
+   private static final int CONT_X = 140;
+   private static final int CONT_Y = 6;
+   private static final int CONT_W = 474;
+   private static final int SEARCH_H = 28;
+   private static final int GRID_OFS = 38;
+   private static final int GRID_H = 316;
+   private static final int CARD_H = 44;
+   private static final int CARD_GAP = 4;
+   private static final int CARD_W = (CONT_W - CARD_GAP) / 2;
+   private static final int SIDE_ROWS_Y = 43;
+   private static final int SIDE_PITCH = 21;
+   private static final int SIDE_ROW_H = 19;
+
+   private static final int TEXT = -723723;
+   private static final int MUTED = -7630437;
+   private static final int DIM = -10724252;
+
    private static final ExactImage OCTO = new ExactImage("textures/brand/octoclient.png");
-   private static final HCategory[] SIDEBAR = new HCategory[]{
+   private static final ExactImage SEARCH_ICON = new ExactImage("textures/corz/search.png");
+   private static final ExactImage CHECK_ICON = new ExactImage("textures/corz/check.png");
+   private static final ExactImage LOCK_ICON = new ExactImage("textures/corz/lock.png");
+
+   private static final HCategory[] CATS = new HCategory[]{
       HCategory.ALL, HCategory.COMBAT, HCategory.MOVEMENT, HCategory.RENDER, HCategory.PLAYER,
       HCategory.WORLD, HCategory.UTILITY, HCategory.HUD, HCategory.COSMETICS, HCategory.CLIENT, HCategory.SECRET
    };
-   private static final int TOP_H = 30;
-   private static final int SIDE_W = 122;
-   private static final int CARD_H = 26;
-   private static final int GAP = 5;
-   private static final int SEARCH_W = 170;
-   private static final int FOOTER_H = 16;
-   private static final int MIN_W = 380;
-   private static final int MIN_H = 250;
-   private static final int GRIP = 12;
-   private static final String HINT = "Left click toggles  ·  Right click opens settings  ·  Middle click binds a key";
-   private static final float NAME_EM = 7.6F;
-   private static final float SMALL_EM = 6.4F;
-   private static final float TAB_EM = 7.2F;
-   private static CorzMenuScreen.Tab tab = CorzMenuScreen.Tab.MODULES;
-   private static HCategory category = HCategory.ALL;
-   private static boolean acUnlocked;
-   private final List<CorzMenuScreen.Hit> hits = new ArrayList<>();
-   private final Map<CorzMenuScreen.Key, Float> animations = new HashMap<>();
+   private static final String[] CAT_ICONS = new String[]{
+      "misc", "combat", "movement", "visual", "socials", "network", "command", "info", "star", "configs", "lock"
+   };
+   private static final ExactImage[] SIDE_ICONS = new ExactImage[CATS.length + 2];
+
+   static {
+      for (int i = 0; i < CATS.length; i++) {
+         SIDE_ICONS[i] = new ExactImage("textures/corz/" + CAT_ICONS[i] + ".png");
+      }
+      SIDE_ICONS[CATS.length] = new ExactImage("textures/corz/theme.png");
+      SIDE_ICONS[CATS.length + 1] = new ExactImage("textures/corz/settings.png");
+   }
+
+   private enum Page {
+      MODULES,
+      THEME,
+      SETTINGS
+   }
+
+   private static final class CardPos {
+      final HModule module;
+      final float x;
+      final float y;
+      final float w;
+      final float h;
+      final float expand;
+      final float paneH;
+
+      CardPos(HModule module, float x, float y, float w, float h, float expand, float paneH) {
+         this.module = module;
+         this.x = x;
+         this.y = y;
+         this.w = w;
+         this.h = h;
+         this.expand = expand;
+         this.paneH = paneH;
+      }
+   }
+
+   private record Hit(String kind, float x, float y, float w, float h, Object target) {
+      boolean contains(double mx, double my) {
+         return mx >= this.x && my >= this.y && mx < this.x + this.w && my < this.y + this.h;
+      }
+   }
+
+   private final Screen parent;
    private final HeriumPane pane = new HeriumPane();
+   private final List<Hit> hits = new ArrayList<>();
+   private final Map<String, Float> anims = new HashMap<>();
+   private final Map<String, Long> born = new HashMap<>();
+   private final List<CardPos> cards = new ArrayList<>();
+
+   private Page page = Page.MODULES;
+   private static HCategory category = HCategory.ALL;
+   private List<HModule> modules = new ArrayList<>();
+   private HCategory builtCategory;
+   private String builtSearch = "";
+   private boolean builtLocked;
    private HModule selected;
    private HModule binding;
    private String search = "";
+   private boolean searchActive;
+   private long swallowUntil;
+
    private float scroll;
    private float scrollTarget;
    private float content;
-   private float view;
+   private float maxScroll;
+   private float gridX;
+   private float gridY;
+   private float gridW;
+   private float gridH;
+
+   private int wx;
+   private int wy;
+   private int vw;
+   private int vh;
+   private float z = 1.0F;
+   private float panelScale = 1.0F;
    private long lastFrame = System.nanoTime();
-   private long swallowUntil;
+   private long openStart = System.nanoTime();
+   private long lastScrollNanos;
+   private long pageBorn = System.nanoTime();
+   private long builtPageBorn;
    private float delta;
    private float open;
    private float alpha;
+   private float localAlpha = 1.0F;
    private boolean closing;
-   private int wx;
-   private int wy;
-   private int ww;
-   private int wh;
-   private int gridX;
-   private int gridY;
-   private int gridW;
-   private int gridH;
-   private float z = 1.0F;
-   private int vw;
-   private int vh;
-   private boolean resizing;
-   private double resizeX;
-   private double resizeY;
-   private int resizeW;
-   private int resizeH;
+   private boolean highlightInit;
+   private float highlightY;
    private String tooltip;
-   private CosmeticKind cosmeticFilter;
 
-   private final Screen parent;
+   private float paneX;
+   private float paneY;
+   private float paneW;
+   private float paneH;
+   private HModule paneModule;
+   private float borderAnim;
 
    public CorzMenuScreen() {
       this(null, false);
@@ -93,72 +171,57 @@ public final class CorzMenuScreen extends Screen {
    public CorzMenuScreen(Screen parent, boolean openSecret) {
       super(Component.literal("Corz"));
       this.parent = parent;
-      tab = CorzMenuScreen.Tab.MODULES;
+      this.page = Page.MODULES;
+      this.searchActive = true;
+      this.openStart = System.nanoTime();
+      this.pageBorn = System.nanoTime();
       if (openSecret && SecretTabUnlock.isUnlocked()) {
          category = HCategory.SECRET;
       }
    }
 
-   private static HeriumConfig options() {
-      return HeriumConfig.INSTANCE;
-   }
-
-   public void openSettings(HModule var1) {
-      tab = CorzMenuScreen.Tab.MODULES;
-      this.selected = var1;
-      this.pane.show(var1);
+   public void openSettings(HModule module) {
+      this.page = Page.MODULES;
+      this.selected = module;
+      this.pane.show(module);
+      this.scrollTarget = 0.0F;
+      this.scroll = 0.0F;
+      this.born.clear();
+      this.modules = new ArrayList<>();
    }
 
    public void openSettingsTab() {
-      this.switchTab(CorzMenuScreen.Tab.SETTINGS);
+      this.switchPage(Page.SETTINGS);
    }
 
+   @Override
    public boolean isPauseScreen() {
       return false;
    }
 
+   @Override
    protected void init() {
-      if (tab != CorzMenuScreen.Tab.SETTINGS) {
-         tab = CorzMenuScreen.Tab.MODULES;
-      }
       this.layout();
-      if (this.selected != null) {
-         this.pane.show(this.selected);
-      } else {
-         this.pane.show(null);
-      }
+      this.pane.show(this.selected);
    }
 
-   private static java.util.EnumSet<CosmeticKind> ALL_COSMETIC_KINDS;
-   private HCategory cachedCategory;
-   private String cachedSearch;
-   private boolean cachedSecretUnlocked;
-   private List<HModule> cachedModules;
-
-   private static java.util.EnumSet<CosmeticKind> allCosmeticKinds() {
-      if (ALL_COSMETIC_KINDS == null) {
-         java.util.EnumSet<CosmeticKind> present = java.util.EnumSet.noneOf(CosmeticKind.class);
-         for (HModule item : HeriumModules.forTab(HCategory.COSMETICS, "")) {
-            CosmeticKind kind = CosmeticPreview.kindFor(item);
-            if (kind != null) {
-               present.add(kind);
-            }
-         }
-         ALL_COSMETIC_KINDS = present;
-      }
-      return ALL_COSMETIC_KINDS;
+   @Override
+   public void removed() {
+      ConfigManager.save();
    }
 
    private void layout() {
-      HeriumConfig var1 = options();
-      float var2 = Math.max(0.5F, Math.min(this.width / 388.0F, this.height / 258.0F));
-      this.z = Math.max(0.5F, Math.min(var1.panelScale.get() / 100.0F, var2));
+      float fit = Math.min(this.width / (float)(PW + 28), this.height / (float)(PH + 28));
+      float size = ClientSettings.rshiftMenuSize();
+      this.z = Math.max(0.35F, Math.min(size, fit));
       this.vw = Math.round(this.width / this.z);
       this.vh = Math.round(this.height / this.z);
-      this.ww = Math.clamp(Math.round(this.vw * var1.panelWidth.get() / 100.0F), Math.min(380, this.vw - 8), this.vw - 8);
-      this.wh = Math.clamp(Math.round(this.vh * var1.panelHeight.get() / 100.0F), Math.min(250, this.vh - 8), this.vh - 8);
-      this.wx = (this.vw - this.ww) / 2;
-      this.wy = (this.vh - this.wh) / 2;
+      this.wx = (this.vw - PW) / 2;
+      this.wy = (this.vh - PH) / 2;
+      this.gridX = this.wx + CONT_X;
+      this.gridY = this.wy + CONT_Y + GRID_OFS;
+      this.gridW = CONT_W;
+      this.gridH = GRID_H;
    }
 
    public void onClose() {
@@ -170,744 +233,904 @@ public final class CorzMenuScreen extends Screen {
       }
    }
 
-   public void removed() {
-      ConfigManager.save();
-   }
-
-   private void switchTab(CorzMenuScreen.Tab var1) {
-      tab = var1;
+   private void switchPage(Page next) {
+      this.pane.commit();
+      this.pane.show(null);
       this.selected = null;
       this.binding = null;
-      this.scrollTarget = 0.0F;
+      this.page = next;
       this.scroll = 0.0F;
-      this.pane.show(null);
+      this.scrollTarget = 0.0F;
+      this.pageBorn = System.nanoTime();
+      this.born.clear();
+      this.modules = new ArrayList<>();
+      UiSounds.click();
    }
 
-   private float anim(String var1, Object var2, boolean var3, float var4) {
-      CorzMenuScreen.Key var5 = new CorzMenuScreen.Key(var1, var2);
-      float var6 = MenuKit.approach(this.animations.getOrDefault(var5, var3 ? 1.0F : 0.0F), var3 ? 1.0F : 0.0F, var4, this.delta);
-      this.animations.put(var5, var6);
-      return var6;
+   private float anim(String tag, Object target, boolean on, float speed) {
+      String key = tag + "|" + (target instanceof HModule module ? module.name : String.valueOf(target));
+      float current = this.anims.getOrDefault(key, on ? 1.0F : 0.0F);
+      float next = MenuKit.approach(current, on ? 1.0F : 0.0F, speed, this.delta);
+      this.anims.put(key, next);
+      return next;
    }
 
-   private int c(int var1) {
-      return MenuKit.alpha(var1, this.alpha);
+   private int c(int color) {
+      return MenuKit.alpha(color, this.alpha * this.localAlpha);
    }
 
-   private void text(GuiGraphics var1, String var2, String var3, float var4, float var5, float var6, int var7) {
-      CrispText.draw(var1, var2, var3, var4, var5, var6, 0.0F, this.c(var7));
+   private void text(GuiGraphics context, String value, String font, float x, float y, float size, int color) {
+      CrispText.draw(context, value, font, x, y, size, 0.0F, this.c(color));
    }
 
-   private static float width(String var0, String var1, float var2) {
-      return CrispText.width(var0, var1, var2, 0.0F);
+   private void textA(GuiGraphics context, String value, String font, float x, float y, float size, int color, float opacity) {
+      CrispText.draw(context, value, font, x, y, size, 0.0F, this.c(MenuKit.alpha(color, opacity)));
    }
 
-   private static String fit(String var0, String var1, float var2, float var3) {
-      if (var0 != null && !(var2 < 8.0F)) {
-         if (width(var0, var1, var3) <= var2) {
-            return var0;
+   private static float width(String value, String font, float size) {
+      return CrispText.width(value, font, size, 0.0F);
+   }
+
+   private static float clamp01(float value) {
+      return value < 0.0F ? 0.0F : (value > 1.0F ? 1.0F : value);
+   }
+
+   private static float cubicOut(float t) {
+      t = clamp01(t);
+      float f = 1.0F - t;
+      return 1.0F - f * f * f;
+   }
+
+   private static float intro(long bornAt, long now, int index, float stepMs) {
+      if (bornAt <= 0L) {
+         return 1.0F;
+      }
+      double elapsed = (double)(now - bornAt) / 1000000.0 - index * stepMs;
+      return cubicOut((float)(elapsed / 200.0));
+   }
+
+   private void hit(String kind, float x, float y, float w, float h, Object target) {
+      if (w > 0.0F && h > 0.0F) {
+         this.hits.add(new Hit(kind, x, y, w, h, target));
+      }
+   }
+
+   private Hit hitAt(double mx, double my) {
+      for (int i = this.hits.size() - 1; i >= 0; i--) {
+         Hit hit = this.hits.get(i);
+         if (hit.contains(mx, my)) {
+            return hit;
          }
-
-         String var4 = var0;
-
-         while (var4.length() > 1 && width(var4 + "...", var1, var3) > var2) {
-            var4 = var4.substring(0, var4.length() - 1);
-         }
-
-         return var4.stripTrailing() + "...";
-      } else {
-         return "";
       }
+      return null;
    }
 
-   private void hit(String var1, float var2, float var3, float var4, float var5, Object var6) {
-      this.hits.add(new CorzMenuScreen.Hit(var1, var2, var3, var4, var5, var6));
+   private static int onAccent() {
+      int accent = CorzTheme.accent();
+      int lum = ((accent >> 16 & 0xFF) * 3 + (accent >> 8 & 0xFF) * 6 + (accent & 0xFF)) / 10;
+      return lum > 150 ? -15856110 : -1;
    }
 
-   private void toggle(GuiGraphics var1, float var2, float var3, float var4) {
-      int var5 = Math.round(var2);
-      int var6 = Math.round(var3);
-      int var7 = CorzTheme.accent();
-      int var8 = ((var7 >> 16 & 0xFF) * 3 + (var7 >> 8 & 0xFF) * 6 + (var7 & 0xFF)) / 10;
-      int var9 = var5 + 2 + Math.round(10.0F * var4);
-      if (var4 > 0.01F) {
-         Smooth.glow(var1, var5 + 11, var6 + 6, 15, this.c(MenuKit.withAlpha(var7, Math.round(80.0F * var4))));
+   private static float lighten(int from, int to, float t) {
+      return MenuKit.lerp(from, to, t);
+   }
+
+   private void rebuildModules() {
+      this.modules = HeriumModules.forTab(category, this.search);
+      this.born.clear();
+      long now = System.nanoTime();
+      for (int i = 0; i < this.modules.size(); i++) {
+         this.born.put(this.modules.get(i).name, now + (long)(Math.min(i, 16) * 24.0 * 1000000.0));
       }
-
-      Smooth.rect(var1, var5, var6, 22, 12, 6, this.c(MenuKit.lerp(754974719, var7, var4)));
-      Smooth.rect(var1, var9, var6 + 2, 8, 8, 4, this.c(MenuKit.lerp(-4934468, var8 > 205 ? -15724524 : -1, var4)));
+      this.builtCategory = category;
+      this.builtSearch = this.search;
+      this.builtLocked = SecretTabUnlock.isUnlocked();
    }
 
-   private void soft(GuiGraphics var1, int var2, int var3, int var4, int var5, int var6, float var7) {
-      Smooth.rect(var1, var2, var3, var4, var5, var6, this.c(MenuKit.lerp(218103807, 520093695, var7)));
-      Smooth.outline(var1, var2, var3, var4, var5, var6, this.c(MenuKit.lerp(385875967, 889192447, var7)));
-   }
-
-   private static int active(HCategory var0) {
-      return HeriumModules.active(var0);
-   }
-
-   private void lock(GuiGraphics var1, float var2, float var3, float var4, int var5) {
-      int var7 = Math.round(var4);
-      int var8 = Math.round(var4 * 0.68F);
-      int var9 = Math.round(var2 - var7 / 2.0F);
-      int var10 = Math.round(var3 - var8 / 2.0F + var4 * 0.2F);
-      Smooth.rect(var1, var9, var10, var7, var8, 1, this.c(var5));
-      byte var11 = 11;
-      float var12 = var4 * 0.3F;
-      float var13 = var10 - 0.5F;
-      float[] var14 = new float[var11 + 2];
-      float[] var15 = new float[var11 + 2];
-      float[] var16 = new float[var11 + 2];
-      int[] var17 = new int[var11 + 2];
-      var14[0] = var2 - var12;
-      var15[0] = var10 + 1.0F;
-
-      for (int var6 = 0; var6 < var11; var6++) {
-         double var18 = Math.PI + Math.PI * var6 / (var11 - 1);
-         var14[var6 + 1] = var2 + (float)Math.cos(var18) * var12;
-         var15[var6 + 1] = var13 + (float)Math.sin(var18) * var12;
-      }
-
-      var14[var11 + 1] = var2 + var12;
-      var15[var11 + 1] = var10 + 1.0F;
-
-      for (int var20 = 0; var20 < var11 + 2; var20++) {
-         var16[var20] = Math.max(1.0F, var4 * 0.14F);
-         var17[var20] = this.c(var5);
-      }
-
-      Smooth.polyline(var1, var14, var15, var16, var17, var11 + 2);
+   private float paneHeight(HModule module) {
+      int rows = module.settings().size();
+      return Math.max(48.0F, rows * 28.0F + 28.0F);
    }
 
    @Override
    public void extractBackground(GuiGraphicsExtractor gfx, int mouseX, int mouseY, float partial) {
-      GuiGraphics var1 = new GuiGraphics(gfx);
+      GuiGraphics context = new GuiGraphics(gfx);
       if (this.minecraft.level == null) {
-         var1.fill(0, 0, this.width, this.height, 0xFF101014);
+         context.fill(0, 0, this.width, this.height, 0xFF101014);
       } else {
-         MenuKit.virtualBackground(var1, this.minecraft, this.width, this.height, this.alpha);
+         MenuKit.virtualBackground(context, this.minecraft, this.width, this.height, this.alpha);
       }
    }
 
-   private void renderPanel(GuiGraphics var1, int var2, int var3, float var4) {
-      long var5 = System.nanoTime();
-      this.delta = Math.min(0.06F, (float)(var5 - this.lastFrame) / 1.0E9F);
-      this.lastFrame = var5;
-      this.open = MenuKit.approach(this.open, this.closing ? 0.0F : 1.0F, this.closing ? 11.0F : 6.5F, this.delta);
+   @Override
+   public void extractRenderState(GuiGraphicsExtractor gfx, int mouseX, int mouseY, float partial) {
+      this.render(new GuiGraphics(gfx), mouseX, mouseY, partial);
+   }
+
+   private void render(GuiGraphics context, int mouseX, int mouseY, float partial) {
+      long now = System.nanoTime();
+      this.delta = Math.min(0.06F, (float)(now - this.lastFrame) / 1.0E9F);
+      this.lastFrame = now;
+      this.open = MenuKit.approach(this.open, this.closing ? 0.0F : 1.0F, this.closing ? 15.0F : 14.0F, this.delta);
       if (this.closing && this.open < 0.03F) {
          this.minecraft.gui.setScreen(this.parent);
+         return;
+      }
+      this.alpha = 1.0F - (float)Math.pow(1.0F - this.open, 3.0);
+      super.extractRenderState(context.extractor, mouseX, mouseY, partial);
+      this.hits.clear();
+      this.tooltip = null;
+      this.paneModule = null;
+      this.layout();
+
+      float e = cubicOut(this.open);
+      this.panelScale = 0.96F + 0.04F * e;
+      float rawX = (float)mouseX / this.z;
+      float rawY = (float)mouseY / this.z;
+      float centerX = this.wx + PW / 2.0F;
+      float centerY = this.wy + PH / 2.0F;
+      float mx = (rawX - centerX) / this.panelScale + centerX;
+      float my = (rawY - centerY) / this.panelScale + centerY;
+
+      Matrix3x2fStack pose = context.pose();
+      pose.pushMatrix();
+      pose.scale(this.z, this.z);
+      pose.translate(centerX, centerY);
+      pose.scale(this.panelScale, this.panelScale);
+      pose.translate(-centerX, -centerY);
+
+      int accent = CorzTheme.accent();
+      MenuKit.shadow(context, this.wx, this.wy, PW, PH, PR, this.alpha);
+      Smooth.rect(context, this.wx, this.wy, PW, PH, PR, this.c(0xF40C0C12));
+      Smooth.rect(context, this.wx + 1, this.wy + 1, PW - 2, PH - 2, PR - 1, this.c(0x10FFFFFF));
+      context.enableScissor(this.wx, this.wy, this.wx + PW, this.wy + PH);
+      Smooth.glow(context, this.wx + PW / 2 - 130, this.wy - 96, 260, this.c(MenuKit.withAlpha(accent, 34)));
+      Smooth.glow(context, this.wx + 60, this.wy + PH + 60, 160, this.c(MenuKit.withAlpha(accent, 20)));
+      context.disableScissor();
+      Smooth.outline(context, this.wx, this.wy, PW, PH, PR, this.c(0x2AFFFFFF));
+
+      this.drawSidebar(context, mx, my, now);
+      this.drawContent(context, mx, my, now);
+
+      String tip = this.pane.tooltip();
+      if (tip == null || tip.isEmpty()) {
+         tip = this.tooltip;
+      }
+      if (tip != null && !tip.isEmpty()) {
+         MenuKit.tooltip(context, tip, Math.round(mx), Math.round(my), this.vw, this.vh, this.alpha);
+      }
+
+      pose.popMatrix();
+   }
+
+   // ---------------------------------------------------------------- sidebar
+
+   private int activeRow() {
+      if (this.page == Page.MODULES) {
+         for (int i = 0; i < CATS.length; i++) {
+            if (CATS[i] == category) {
+               return i;
+            }
+         }
+         return 0;
+      }
+      return this.page == Page.THEME ? CATS.length : CATS.length + 1;
+   }
+
+   private void drawSidebar(GuiGraphics context, float mx, float my, long now) {
+      int sx = this.wx + SIDE_X;
+      int sy = this.wy + SIDE_Y;
+      int accent = CorzTheme.accent();
+      Smooth.rect(context, sx, sy, SIDE_W, SIDE_H, 7, this.c(0xCC08080D));
+      Smooth.outline(context, sx, sy, SIDE_W, SIDE_H, 7, this.c(0x16FFFFFF));
+
+      // header: logo, name, version
+      OCTO.draw(context, sx + 12.0F, sy + 9.0F, 20.0F, this.c(-1));
+      this.text(context, "OctoClient", "geist-semibold.ttf", sx + 38.0F, sy + 19.5F, 8.4F, TEXT);
+      this.text(context, "v26.2", "geist-medium.ttf", sx + 38.5F, sy + 28.5F, 5.6F, MUTED);
+      context.fill(sx + 1, sy + 37, sx + SIDE_W - 1, sy + 38, this.c(0x1AFFFFFF));
+
+      int rowX = sx + 8;
+      int rowW = SIDE_W - 16;
+      int active = this.activeRow();
+      float targetY = sy + SIDE_ROWS_Y + active * SIDE_PITCH;
+      if (!this.highlightInit) {
+         this.highlightInit = true;
+         this.highlightY = targetY;
       } else {
-         this.alpha = 1.0F - (float)Math.pow(1.0F - this.open, 3.0);
-         super.extractRenderState(var1.extractor, var2, var3, var4);
-         this.hits.clear();
-         this.tooltip = null;
-         this.layout();
-         var1.pose().pushMatrix();
-         var1.pose().scale(this.z, this.z);
-         float var7 = this.open - 1.0F;
-         float var8 = this.closing ? this.open : 1.0F + 2.1F * var7 * var7 * var7 + 1.1F * var7 * var7;
-         float var9 = 0.88F + 0.12F * var8;
-         float var10 = this.wx + this.ww / 2.0F;
-         float var11 = this.wy + this.wh / 2.0F;
-         var1.pose().translate(var10, var11);
-         var1.pose().scale(var9, var9);
-         var1.pose().translate(-var10, -var11);
-         int var12 = Math.round(var2 / this.z);
-         int var13 = Math.round(var3 / this.z);
-         int var14 = CorzTheme.accent();
-         int var15 = Math.round(Math.min(170.0F, this.ww * 0.3F));
-         MenuKit.shadow(var1, this.wx, this.wy, this.ww, this.wh, 8, this.alpha);
-         Smooth.rect(var1, this.wx, this.wy, this.ww, this.wh, 8, this.c(Theme.opacity(-166982382)));
-         var1.enableScissor(this.wx + 1, this.wy + 1, this.wx + this.ww - 1, this.wy + this.wh - 1);
-         Smooth.glow(var1, this.wx + Math.round(this.ww * 0.32F), this.wy, var15, this.c(MenuKit.withAlpha(var14, 52)));
-         Smooth.glow(var1, this.wx + Math.round(this.ww * 0.68F), this.wy + this.wh, var15, this.c(MenuKit.withAlpha(var14, 30)));
-         var1.disableScissor();
-         Smooth.outline(var1, this.wx, this.wy, this.ww, this.wh, 8, this.c(654311423));
-         float var16 = this.wh * 0.24F;
-         Mono.watermark(var1, this.wx + this.ww - 40.0F - Mono.watermarkWidth(var16), this.wy + this.wh - var16 - 16.0F, var16, Math.round(13.0F * this.alpha));
-         this.drawTop(var1, var12, var13);
-         var1.fill(this.wx + 1, this.wy + 30, this.wx + this.ww - 1, this.wy + 30 + 1, this.c(385875967));
-         if (tab == CorzMenuScreen.Tab.MODULES) {
-            this.drawModules(var1, var12, var13);
-         } else {
-            this.drawTabSettings(var1, var12, var13);
-         }
-
-         this.drawGrip(var1, var12, var13);
-         String var17 = this.pane.tooltip();
-         if (var17 == null || var17.isEmpty()) {
-            var17 = this.tooltip;
-         }
-
-         if (var17 != null && !var17.isEmpty()) {
-            MenuKit.tooltip(var1, var17, var12, var13, this.vw, this.vh, this.alpha);
-         }
-
-         var1.pose().popMatrix();
+         this.highlightY = MenuKit.approach(this.highlightY, targetY, 16.0F, this.delta);
       }
-   }
+      int hy = Math.round(this.highlightY);
+      Smooth.rect(context, rowX, hy, rowW, SIDE_ROW_H, 6, this.c(MenuKit.withAlpha(accent, 44)));
+      Smooth.outline(context, rowX, hy, rowW, SIDE_ROW_H, 6, this.c(MenuKit.withAlpha(accent, 130)));
+      Smooth.circle(context, rowX + rowW - 9, hy + SIDE_ROW_H / 2, 2, this.c(accent));
 
-   private boolean overGrip(double var1, double var3) {
-      return var1 >= this.wx + this.ww - 12 && var1 < this.wx + this.ww + 2 && var3 >= this.wy + this.wh - 12 && var3 < this.wy + this.wh + 2;
-   }
-
-   private void drawGrip(GuiGraphics var1, int var2, int var3) {
-      float var4 = this.anim("grip", this, this.resizing || this.overGrip(var2, var3), 8.0F);
-      int var5 = this.c(MenuKit.lerp(-10724252, -723723, var4));
-      float var6 = this.wx + this.ww - 3.0F;
-      float var7 = this.wy + this.wh - 3.0F;
-
-      for (int var8 = 0; var8 < 3; var8++) {
-         float var9 = 3.0F + var8 * 3.0F;
-         Smooth.polyline(var1, new float[]{var6 - var9, var6}, new float[]{var7, var7 - var9}, new float[]{1.0F, 1.0F}, new int[]{var5, var5}, 2);
-      }
-
-      if (this.overGrip(var2, var3) && !this.resizing) {
-         this.tooltip = "Drag to resize";
-      }
-   }
-
-   private void drawTop(GuiGraphics var1, int var2, int var3) {
-      float logoSize = 18.0F;
-      OCTO.draw(var1, this.wx + 10, this.wy + 6, logoSize, this.c(-1));
-      String brand = "OctoClient";
-      this.text(var1, brand, "geist-semibold.ttf", this.wx + 32.0F, this.wy + 18.4F, 9.5F, -1);
-      float var5 = this.wx + 32.0F + width(brand, "geist-semibold.ttf", 9.5F) + 10.0F;
-
-      for (CorzMenuScreen.Tab var9 : CorzMenuScreen.Tab.values()) {
-         if (var9 == CorzMenuScreen.Tab.HUD) {
+      for (int i = 0; i < SIDE_ICONS.length; i++) {
+         int rowY = sy + SIDE_ROWS_Y + i * SIDE_PITCH;
+         float t = intro(this.openStart + (long)((30 + i * 16) * 1000000.0), now, 0, 0.0F);
+         if (t <= 0.001F) {
             continue;
          }
-
-         float var10 = width(var9.label, "geist-semibold.ttf", 7.2F) + 18.0F;
-         float var11 = 18.0F;
-         float var12 = this.wy + 6;
-         boolean var13 = var2 >= var5 && var2 < var5 + var10 && var3 >= var12 && var3 < var12 + var11;
-         float var14 = this.anim("tab", var9, var13, 8.0F);
-         float var15 = this.anim("tabOn", var9, var9 == tab, 8.0F);
-         int var16 = CorzTheme.accent();
-         int var17 = ((var16 >> 16 & 0xFF) * 3 + (var16 >> 8 & 0xFF) * 6 + (var16 & 0xFF)) / 10;
-         if (var14 > 0.01F && var15 < 0.99F) {
-            Smooth.rect(
-               var1,
-               Math.round(var5),
-               Math.round(var12),
-               Math.round(var10),
-               Math.round(var11),
-               9,
-               this.c(MenuKit.withAlpha(16777215, Math.round(18.0F * var14 * (1.0F - var15))))
-            );
+         boolean isActive = i == active;
+         boolean isHover = !isActive && mx >= rowX && mx < rowX + rowW && my >= rowY && my < rowY + SIDE_ROW_H;
+         float hov = this.anim("row", "s" + i, isHover, 14.0F);
+         float xoff = (1.0F - t) * -6.0F;
+         if (hov > 0.01F && !isActive) {
+            Smooth.rect(context, rowX, rowY, rowW, SIDE_ROW_H, 6, this.c(MenuKit.withAlpha(16777215, Math.round(14.0F * hov) * 255 / 255 * 100 / 100)));
          }
-
-         if (var15 > 0.01F) {
-            Smooth.rect(
-               var1, Math.round(var5), Math.round(var12), Math.round(var10), Math.round(var11), 9, this.c(MenuKit.withAlpha(var16, Math.round(255.0F * var15)))
-            );
+         String label;
+         if (i < CATS.length) {
+            label = CATS[i].title;
+         } else if (i == CATS.length) {
+            label = "Theme";
+         } else {
+            label = "Settings";
          }
-
-         this.text(
-            var1,
-            var9.label,
-            "geist-semibold.ttf",
-            var5 + 9.0F,
-            var12 + 12.2F,
-            7.2F,
-            MenuKit.lerp(MenuKit.lerp(-6184534, -723723, var14), var17 > 150 ? -15856110 : -1, var15)
-         );
-         this.hit("tab", var5, var12, var10, var11, var9);
-         var5 += var10 + 5.0F;
+         int iconColor = isActive ? accent : MenuKit.lerp(MUTED, TEXT, hov);
+         this.localAlpha = t;
+         SIDE_ICONS[i].draw(context, rowX + 7.0F + xoff, rowY + 4.5F, 10.0F, this.c(iconColor));
+         this.text(context, label, "geist-semibold.ttf", rowX + 23.0F + xoff, rowY + 13.2F, 7.3F, isActive ? TEXT : MenuKit.lerp(MUTED, TEXT, hov));
+         this.localAlpha = 1.0F;
+         if (t > 0.5F) {
+            if (i < CATS.length) {
+               this.hit("cat", rowX, rowY, rowW, SIDE_ROW_H, CATS[i]);
+            } else if (i == CATS.length) {
+               this.hit("navTheme", rowX, rowY, rowW, SIDE_ROW_H, null);
+            } else {
+               this.hit("navSettings", rowX, rowY, rowW, SIDE_ROW_H, null);
+            }
+         }
       }
 
-      String editLabel = "Edit HUD";
-      float editW = width(editLabel, "geist-semibold.ttf", 7.0F) + 26.0F;
-      float closeX = this.wx + this.ww - 22;
-      float editX = closeX - 6.0F - editW;
-      float editY = this.wy + 5.0F;
-      float editH = 18.0F;
-      boolean editHover = var2 >= editX && var2 < editX + editW && var3 >= editY && var3 < editY + editH;
-      Smooth.rect(var1, Math.round(editX), Math.round(editY), Math.round(editW), Math.round(editH), 9, this.c(editHover ? MenuKit.withAlpha(16777215, 42) : MenuKit.withAlpha(16777215, 18)));
-      Smooth.outline(var1, Math.round(editX), Math.round(editY), Math.round(editW), Math.round(editH), 9, this.c(editHover ? 872415231 : 452984831));
-      Icons.draw(var1, Icons.Icon.RINGS, Math.round(editX + 8.0F), Math.round(editY + 5.0F), 8, this.c(editHover ? -1 : -7434602));
-      this.text(var1, editLabel, "geist-semibold.ttf", editX + 19.0F, editY + 12.2F, 7.0F, editHover ? -1 : -723723);
-      this.hit("editHud", editX, editY, editW, editH, null);
-      float var18 = this.wx + this.ww - 22;
-      boolean var19 = var2 >= var18 - 4.0F && var2 < var18 + 14.0F && var3 >= this.wy + 6 && var3 < this.wy + 24;
-      Icons.draw(var1, Icons.Icon.CLOSE, Math.round(var18), this.wy + 10, 9, this.c(var19 ? -723723 : -10724252));
-      this.hit("close", var18 - 4.0F, this.wy + 6, 18.0F, 18.0F, null);
+      // footer key hint
+      String hint = "Right Shift";
+      float hw = width(hint, "geist-semibold.ttf", 5.6F);
+      this.text(context, hint, "geist-semibold.ttf", sx + (SIDE_W - hw) / 2.0F, sy + SIDE_H - 8.0F, 5.6F, MenuKit.alpha(MUTED, 0.7F));
    }
 
-   private void drawModules(GuiGraphics var1, int var2, int var3) {
+   // ---------------------------------------------------------------- content
+
+   private void drawContent(GuiGraphics context, float mx, float my, long now) {
+      int cx = this.wx + CONT_X;
+      int cy = this.wy + CONT_Y;
+      this.gridX = cx;
+      this.gridY = cy + GRID_OFS;
+      this.gridW = CONT_W;
+      this.gridH = GRID_H;
+
+      if (this.page == Page.MODULES) {
+         this.drawSearchBar(context, cx, cy, mx, my);
+         this.drawModules(context, mx, my, now);
+      } else {
+         String title = this.page == Page.THEME ? "Theme" : "Settings";
+         String sub = this.page == Page.THEME ? "Accent palettes for the Corz menu" : "Right Shift menu options";
+         float t = intro(this.pageBorn, now, 0, 0.0F);
+         this.localAlpha = t;
+         this.text(context, title, "geist-semibold.ttf", cx + 2.0F, cy + 18.5F, 9.0F, TEXT);
+         float tw = width(title, "geist-semibold.ttf", 9.0F);
+         this.text(context, sub, "geist-medium.ttf", cx + 2.0F + tw + 10.0F, cy + 18.0F, 6.2F, MUTED);
+         this.localAlpha = 1.0F;
+         context.fill(cx, cy + 26, cx + CONT_W, cy + 27, this.c(0x14FFFFFF));
+         if (!this.highlightInit) {
+            this.highlightInit = true;
+            this.highlightY = this.wy + SIDE_Y + SIDE_ROWS_Y + this.activeRow() * SIDE_PITCH;
+         }
+         if (this.page == Page.THEME) {
+            this.drawThemePage(context, mx, my, now);
+         } else {
+            this.drawSettingsPage(context, mx, my, now);
+         }
+      }
+      this.drawScrollbar(context, now);
+   }
+
+   private void drawSearchBar(GuiGraphics context, int x, int y, float mx, float my) {
+      int accent = CorzTheme.accent();
+      float focus = this.anim("focus", this, this.searchActive, 12.0F);
+      boolean hover = mx >= x && mx < x + CONT_W && my >= y && my < y + SEARCH_H;
+      Smooth.rect(context, x, y, CONT_W, SEARCH_H, 7, this.c(MenuKit.lerp(0x14FFFFFF, 0x1CFFFFFF, focus)));
+      Smooth.outline(context, x, y, CONT_W, SEARCH_H, 7, this.c(MenuKit.lerp(hover ? 0x2EFFFFFF : 0x1FFFFFFF, MenuKit.withAlpha(accent, 170), focus)));
+      SEARCH_ICON.draw(context, x + 10.0F, y + 9.0F, 10.0F, this.c(this.searchActive || !this.search.isEmpty() ? TEXT : MUTED));
+      if (this.search.isEmpty()) {
+         this.text(context, "Search modules...", "geist-medium.ttf", x + 26.0F, y + 17.2F, 7.4F, MUTED);
+      } else {
+         boolean blink = System.currentTimeMillis() / 530L % 2L == 0L;
+         String shown = this.search + (this.searchActive && blink ? "|" : "");
+         this.text(context, MenuKit.fit(shown, CONT_W - 62.0F, 7.4F, false), "geist-medium.ttf", x + 26.0F, y + 17.2F, 7.4F, TEXT);
+         Icons.draw(context, Icons.Icon.CLOSE, x + CONT_W - 20, y + 9, 10, this.c(hover ? TEXT : MUTED));
+         this.hit("searchClear", x + CONT_W - 28, y, 28, SEARCH_H, null);
+      }
+      this.hit("search", x, y, CONT_W, SEARCH_H, null);
+   }
+
+   private void drawModules(GuiGraphics context, float mx, float my, long now) {
       if (category == HCategory.SECRET && !SecretTabUnlock.isUnlocked()) {
          category = HCategory.ALL;
          this.selected = null;
          this.pane.show(null);
       }
+      if (this.builtCategory != category || !this.builtSearch.equals(this.search) || this.builtLocked != SecretTabUnlock.isUnlocked()) {
+         this.rebuildModules();
+      }
+      if (category == HCategory.SECRET) {
+         this.drawLock(context, mx, my);
+         return;
+      }
 
-      int var5 = this.wy + 22 + 1;
-      float var6 = var5 + 10;
+      // layout with animated expand heights
+      this.cards.clear();
+      float colY0 = this.gridY;
+      float colY1 = this.gridY;
+      for (int i = 0; i < this.modules.size(); i++) {
+         HModule module = this.modules.get(i);
+         boolean expanded = module == this.selected;
+         float ea = this.anim("exp", module, expanded, 13.0F);
+         float paneH = this.paneHeight(module);
+         float h = CARD_H + paneH * ea;
+         int col = i % 2;
+         float x = this.gridX + col * (CARD_W + CARD_GAP);
+         float y = col == 0 ? colY0 : colY1;
+         if (col == 0) {
+            colY0 += h + CARD_GAP;
+         } else {
+            colY1 += h + CARD_GAP;
+         }
+         this.cards.add(new CardPos(module, x, y, CARD_W, h, ea, paneH));
+      }
+      this.content = Math.max(0.0F, Math.max(colY0, colY1) - this.gridY - CARD_GAP);
+      this.maxScroll = Math.max(0.0F, this.content - this.gridH);
+      this.scrollTarget = Math.max(0.0F, Math.min(this.scrollTarget, this.maxScroll));
+      this.scroll = MenuKit.approach(this.scroll, this.scrollTarget, 16.0F, this.delta);
+      if (Math.abs(this.scroll - this.scrollTarget) < 0.05F) {
+         this.scroll = this.scrollTarget;
+      }
 
-      for (HCategory var10 : SIDEBAR) {
-         if (var10 == HCategory.SECRET && !SecretTabUnlock.isUnlocked()) {
+      context.enableScissor(Math.round(this.gridX) - 2, Math.round(this.gridY), Math.round(this.gridX + this.gridW) + 8, Math.round(this.gridY + this.gridH));
+      for (CardPos card : this.cards) {
+         float drawY = card.y - this.scroll;
+         if (drawY > this.gridY + this.gridH + 8.0F || drawY + card.h < this.gridY - 8.0F) {
             continue;
          }
-
-         float var11 = this.wx + 10;
-         float var12 = 102.0F;
-         float var13 = 18.0F;
-         boolean var14 = var2 >= var11 && var2 < var11 + var12 && var3 >= var6 && var3 < var6 + var13;
-         boolean var15 = var10 == category && this.search.isEmpty();
-         float var16 = this.anim("cat", var10, var14, 8.0F);
-         float var17 = this.anim("catOn", var10, var15, 8.0F);
-         int var18 = CorzTheme.accent();
-         int var19 = Math.round(var11);
-         int var20 = Math.round(var6);
-         int var21 = Math.round(var12);
-         int var22 = Math.round(var13);
-         if (var16 > 0.01F) {
-            Smooth.rect(var1, var19, var20, var21, var22, 6, this.c(MenuKit.withAlpha(16777215, Math.round(15.0F * var16))));
+         long bornAt = this.born.getOrDefault(card.module.name, 0L);
+         if (bornAt > now) {
+            continue;
          }
-
-         if (var17 > 0.01F) {
-            Smooth.rect(var1, var19, var20, var21, var22, 6, this.c(MenuKit.withAlpha(var18, Math.round(42.0F * var17))));
-            Smooth.outline(var1, var19, var20, var21, var22, 6, this.c(MenuKit.withAlpha(var18, Math.round(96.0F * var17))));
-            Smooth.rect(var1, var19 + 3, var20 + 6, 2, var22 - 12, 1, this.c(MenuKit.withAlpha(var18, Math.round(255.0F * var17))));
+         float t = bornAt == 0L ? 1.0F : cubicOut(clamp01((float)((double)(now - bornAt) / 220000000.0)));
+         if (t <= 0.002F) {
+            continue;
          }
-
-         int var23 = MenuKit.lerp(-6184534, -723723, Math.max(var17, var16 * 0.7F));
-         Icons.draw(var1, MenuKit.icon(var10), Math.round(var11 + 9.0F), Math.round(var6 + 4.9F), 10, this.c(MenuKit.lerp(var23, var18, var17)));
-         String var24 = var10 == null ? "AC Off" : var10.title;
-         this.text(var1, var24, "geist-semibold.ttf", var11 + 25.0F, var6 + 11.8F, 7.2F, var23);
-         if (var10 == HCategory.SECRET && !SecretTabUnlock.isUnlocked()) {
-            this.lock(var1, var11 + var12 - 11.0F, var6 + var13 / 2.0F - 1.5F, 6.5F, -7434602);
-         } else {
-            String var25 = Integer.toString(count(var10));
-            float var26 = width(var25, "geist-medium.ttf", 6.4F);
-            boolean var27 = active(var10) > 0;
-            this.text(var1, var25, "geist-medium.ttf", var11 + var12 - 8.0F - var26, var6 + 11.6F, 6.4F, var27 ? -2829096 : -9342598);
-            if (var27) {
-               Smooth.circle(var1, Math.round(var11 + var12 - 8.0F - var26 - 6.0F), Math.round(var6 + 9.0F), 2, this.c(var18));
-            }
-         }
-
-         this.hit("cat", var11, var6, var12, var13, var10);
-         var6 += var13 + 3.0F;
+         this.drawCard(context, card, drawY, mx, my, t);
       }
+      context.disableScissor();
+   }
 
-      var1.fill(this.wx + 122, var5, this.wx + 122 + 1, this.wy + this.wh - 1, this.c(385875967));
-      int var28 = this.wx + 122 + 11;
-      int var29 = this.ww - 122 - 22;
-      int var30 = category == HCategory.COSMETICS || this.selected == null ? var29 : Math.round(var29 * 0.46F - 4.0F);
-      int var31 = Math.min(170, var30);
-      Smooth.rect(var1, var28, var5 + 10, var31, 18, 9, this.c(251658239));
-      Smooth.outline(var1, var28, var5 + 10, var31, 18, 9, this.c(this.search.isEmpty() ? 452984831 : MenuKit.withAlpha(CorzTheme.accent(), 200)));
-      Icons.draw(var1, Icons.Icon.SEARCH, var28 + 7, var5 + 15, 9, this.c(-10724252));
-      boolean var4 = !this.search.isEmpty();
-      String var32 = var4
-         ? fit(this.search, "geist-medium.ttf", var31 - 30, 6.8F) + (System.currentTimeMillis() / 500L % 2L == 0L ? "_" : "")
-         : fit("Search modules", "geist-medium.ttf", var31 - 26, 6.8F);
-      this.text(var1, var32, "geist-medium.ttf", var28 + 21, var5 + 22.2F, 6.8F, var4 ? -723723 : -10724252);
-      List var33 = this.modules();
-      int cosmeticRows = 0;
-      if (category == HCategory.COSMETICS) {
-         var33 = this.filterCosmetics(var33);
-         java.util.EnumSet<CosmeticKind> present = allCosmeticKinds();
+   private void drawCard(GuiGraphics context, CardPos card, float drawY, float mx, float my, float t) {
+      HModule module = card.module;
+      float x = card.x;
+      float w = card.w;
+      boolean inGrid = mx >= this.gridX && mx < this.gridX + this.gridW + 6.0F && my >= this.gridY && my < this.gridY + this.gridH;
+      boolean hover = t > 0.6F && inGrid && mx >= x && mx < x + w && my >= drawY && my < drawY + Math.max(CARD_H, card.h);
+      float hov = this.anim("hov", module, hover, 15.0F);
+      float on = this.anim("on", module, module.isActive(), 12.0F);
+      boolean expanded = card.expand > 0.001F || module == this.selected;
+      int accent = CorzTheme.accent();
 
-         int chipX = var28;
-         int chipY = var5 + 34;
-         int chipH = 15;
-         int maxX = var28 + var30;
-         cosmeticRows = 1;
-         String[] labels = new String[CosmeticKind.values().length + 1];
-         CosmeticKind[] targets = new CosmeticKind[labels.length];
-         labels[0] = "All";
-         int count = 1;
-         for (CosmeticKind kind : CosmeticKind.values()) {
-            if (present.contains(kind)) {
-               labels[count] = kind.title;
-               targets[count] = kind;
-               count++;
-            }
-         }
+      Matrix3x2fStack pose = context.pose();
+      boolean transformed = t < 0.999F;
+      if (transformed) {
+         float ccx = x + w / 2.0F;
+         float ccy = drawY + CARD_H / 2.0F;
+         float sc = 0.96F + 0.04F * t;
+         pose.pushMatrix();
+         pose.translate(ccx, ccy);
+         pose.scale(sc, sc);
+         pose.translate(-ccx, -ccy);
+      }
+      this.localAlpha = t;
 
-         for (int i = 0; i < count; i++) {
-            String label = labels[i];
-            int cw = Math.round(width(label, "geist-semibold.ttf", 6.2F)) + 16;
-            if (chipX + cw > maxX && chipX > var28) {
-               chipX = var28;
-               chipY += chipH + 4;
-               cosmeticRows++;
-            }
-            boolean sel = targets[i] == this.cosmeticFilter;
-            boolean hover = var2 >= chipX && var2 < chipX + cw && var3 >= chipY && var3 < chipY + chipH;
-            Smooth.rect(var1, chipX, chipY, cw, chipH, 7, this.c(sel ? CorzTheme.accent() : (hover ? MenuKit.withAlpha(16777215, 36) : MenuKit.withAlpha(16777215, 14))));
-            Smooth.outline(var1, chipX, chipY, cw, chipH, 7, this.c(sel ? 0xFFD6C7FF : 452984831));
-            this.text(var1, label, "geist-semibold.ttf", chipX + 8.0F, chipY + 10.2F, 6.2F, sel ? -15856112 : -723723);
-            this.hit("cosKind", chipX, chipY, cw, chipH, targets[i]);
-            chipX += cw + 5;
+      int x0 = Math.round(x);
+      int y0 = Math.round(drawY);
+      int w0 = Math.round(w);
+      int h0 = Math.round(Math.max(CARD_H, card.h));
+      int fill = MenuKit.lerp(0x14FFFFFF, 0x26FFFFFF, hov);
+      if (expanded) {
+         fill = MenuKit.lerp(fill, 0x1AFFFFFF, 1.0F);
+      }
+      Smooth.rect(context, x0, y0, w0, h0, 7, this.c(fill));
+      if (on > 0.01F) {
+         Smooth.rect(context, x0, y0, w0, h0, 7, this.c(MenuKit.withAlpha(accent, Math.round(26.0F * on))));
+         Smooth.rect(context, x0 + 1, y0 + 9, 2, Math.round(26.0F * on), 1, this.c(MenuKit.withAlpha(accent, Math.round(210.0F * on))));
+      }
+      int outline = MenuKit.lerp(MenuKit.lerp(0x1FFFFFFF, 0x3AFFFFFF, hov), MenuKit.withAlpha(accent, 170), on);
+      if (expanded) {
+         outline = MenuKit.lerp(outline, MenuKit.withAlpha(accent, 210), clamp01(card.expand));
+         Smooth.rect(context, x0, y0, w0, h0, 7, this.c(MenuKit.withAlpha(accent, Math.round(14.0F * clamp01(card.expand)))));
+      }
+      Smooth.outline(context, x0, y0, w0, h0, 7, this.c(outline));
+
+      // toggle
+      int tx = Math.round(x + w - 32.0F);
+      int ty = Math.round(drawY + 10.0F);
+      this.drawToggle(context, tx, ty, on, accent);
+
+      // bind pill
+      int key = module.getKey();
+      boolean bindMe = this.binding == module;
+      float rightLimit = tx - 6.0F;
+      if (bindMe || key != -1) {
+         String label = bindMe ? "..." : MenuKit.keyName(key).toUpperCase(Locale.ROOT);
+         float kw = width(label, "geist-semibold.ttf", 6.2F) + 10.0F;
+         int bx = Math.round(tx - 6.0F - kw);
+         int by = Math.round(drawY + 9.0F);
+         Smooth.rect(context, bx, by, Math.round(kw), 14, 4, this.c(bindMe ? MenuKit.withAlpha(accent, 96) : 0x24FFFFFF));
+         Smooth.outline(context, bx, by, Math.round(kw), 14, 4, this.c(bindMe ? MenuKit.withAlpha(accent, 210) : 0x30FFFFFF));
+         this.text(context, label, "geist-semibold.ttf", bx + 5.0F, by + 9.6F, 6.2F, bindMe ? TEXT : MUTED);
+         rightLimit = tx - 6.0F - kw - 6.0F;
+         if (t > 0.5F) {
+            this.hit("bindPill", bx, by, Math.round(kw), 14, module);
          }
       }
 
-      String var34 = var33.size() + (var33.size() == 1 ? " module" : " modules");
-      float var35 = width(var34, "geist-medium.ttf", 6.4F);
-      if (var30 - var31 >= var35 + 10.0F) {
-         this.text(var1, var34, "geist-medium.ttf", var28 + var30 - var35, var5 + 21.5F, 6.4F, -10724252);
+      // name and description
+      float nameMax = Math.max(30.0F, rightLimit - (x + 12.0F));
+      String name = MenuKit.fit(module.name, nameMax, 7.8F, true);
+      this.text(context, name, "geist-semibold.ttf", x + 12.0F, drawY + 16.5F, 7.8F, MenuKit.lerp(MUTED, TEXT, Math.max(on, hov * 0.75F)));
+      String desc = MenuKit.fit(module.description, w - 24.0F, 6.2F, false);
+      if (!desc.isEmpty()) {
+         this.text(context, desc, "geist-medium.ttf", x + 12.0F, drawY + 28.5F, 6.2F, MUTED);
       }
 
-      boolean var36 = category == HCategory.SECRET && !SecretTabUnlock.isUnlocked();
-      this.gridX = var28;
-      this.gridY = var5 + 36 + cosmeticRows * 19;
-      this.gridW = var30;
-      this.gridH = this.wy + this.wh - 10 - 16 - this.gridY;
-      String footer = category == HCategory.COSMETICS
-         ? "Use the switch to turn it on or off"
-         : "Left click toggles  ·  Right click opens settings  ·  Middle click binds a key";
-      String var37 = fit(footer, "geist-medium.ttf", var30, 6.4F);
-      this.text(var1, var37, "geist-medium.ttf", var28, this.wy + this.wh - 10, 6.4F, -10724252);
-      if (var36) {
-         this.drawLock(var1, var28, var29, var2, var3);
-      } else {
-         this.drawGrid(var1, var33, var2, var3);
-         if (category != HCategory.COSMETICS && this.selected != null) {
-            this.drawDrawer(var1, var28 + var30 + 10, var5 + 10, var29 - var30 - 10, this.wy + this.wh - 10 - (var5 + 10), var2, var3);
+      // inline settings
+      if (expanded && card.expand > 0.02F) {
+         context.fill(x0 + 10, y0 + 41, x0 + w0 - 10, y0 + 42, this.c(0x1CFFFFFF));
+         float clipBottom = y0 + CARD_H + card.paneH * card.expand;
+         int clipY0 = (int)Math.max(this.gridY, y0 + CARD_H);
+         int clipY1 = (int)Math.min(this.gridY + this.gridH, clipBottom);
+         if (clipY1 > clipY0) {
+            context.enableScissor(x0 + 2, clipY0, x0 + w0 - 2, clipY1);
+            HeriumPane.accentOverride = accent;
+            this.paneModule = module;
+            this.paneX = x + 8.0F;
+            this.paneY = drawY + CARD_H;
+            this.paneW = w - 16.0F;
+            this.paneH = card.paneH;
+            this.pane.show(module == this.selected ? module : this.paneModule);
+            this.localAlpha = 1.0F;
+            this.pane.render(context, x0 + 8, y0 + CARD_H, w0 - 16, Math.round(card.paneH), Math.round(mx), Math.round(my), this.alpha, this.delta);
+            context.disableScissor();
          }
+      }
+
+      this.localAlpha = 1.0F;
+      if (transformed) {
+         pose.popMatrix();
+      }
+
+      // group hit (visible part of card)
+      float vy0 = Math.max(drawY, this.gridY);
+      float vy1 = Math.min(drawY + card.h, this.gridY + this.gridH);
+      if (t > 0.5F && vy1 > vy0) {
+         this.hit("card", x, vy0, w, vy1 - vy0, module);
       }
    }
 
-   private List<HModule> modules() {
-      boolean unlocked = SecretTabUnlock.isUnlocked();
-      if (this.cachedModules != null
-         && this.cachedCategory == category
-         && this.cachedSecretUnlocked == unlocked
-         && (this.cachedSearch == null ? this.search.isEmpty() : this.cachedSearch.equals(this.search))) {
-         return this.cachedModules;
+   private void drawToggle(GuiGraphics context, int x, int y, float on, int accent) {
+      if (on > 0.05F) {
+         Smooth.glow(context, x + 11, y + 6, 16, this.c(MenuKit.withAlpha(accent, Math.round(90.0F * on))));
       }
-      this.cachedCategory = category;
-      this.cachedSecretUnlocked = unlocked;
-      this.cachedSearch = this.search;
-      this.cachedModules = HeriumModules.forTab(category, this.search);
-      return this.cachedModules;
+      Smooth.rect(context, x, y, 22, 12, 6, this.c(MenuKit.lerp(0x26FFFFFF, accent, on)));
+      Smooth.outline(context, x, y, 22, 12, 6, this.c(MenuKit.lerp(0x1FFFFFFF, MenuKit.withAlpha(accent, 220), on)));
+      int knobX = x + 2 + Math.round(10.0F * on);
+      Smooth.rect(context, knobX, y + 2, 8, 8, 4, this.c(MenuKit.lerp(0xFF8E8E9A, -1, on)));
    }
 
-   private static int count(HCategory var0) {
-      return HeriumModules.count(var0);
+   private void drawLock(GuiGraphics context, float mx, float my) {
+      float cx = this.gridX + this.gridW / 2.0F;
+      float cy = this.gridY + this.gridH / 2.0F - 26.0F;
+      LOCK_ICON.draw(context, cx - 13.0F, cy - 38.0F, 26.0F, this.c(TEXT));
+      String title = "??? is locked";
+      float tw = width(title, "geist-semibold.ttf", 10.0F);
+      this.text(context, title, "geist-semibold.ttf", cx - tw / 2.0F, cy + 6.0F, 10.0F, TEXT);
+      String[] lines = new String[]{"Secret modules are hidden in this tab.", "Press Up, Down, Right, Left to unlock it."};
+      for (int i = 0; i < lines.length; i++) {
+         float lw = width(lines[i], "geist-medium.ttf", 6.8F);
+         this.text(context, lines[i], "geist-medium.ttf", cx - lw / 2.0F, cy + 20.0F + i * 10.0F, 6.8F, MUTED);
+      }
+      float bw = 96.0F;
+      float bh = 22.0F;
+      float gap = 8.0F;
+      float bx0 = cx - bw - gap / 2.0F;
+      float bx1 = cx + gap / 2.0F;
+      float by = cy + 48.0F;
+      boolean h0 = mx >= bx0 && mx < bx0 + bw && my >= by && my < by + bh;
+      boolean h1 = mx >= bx1 && mx < bx1 + bw && my >= by && my < by + bh;
+      float a0 = this.anim("lock", "c", h0, 12.0F);
+      float a1 = this.anim("lock", "u", h1, 12.0F);
+      Smooth.rect(context, Math.round(bx0), Math.round(by), Math.round(bw), Math.round(bh), 6, this.c(MenuKit.lerp(0x14FFFFFF, 0x2AFFFFFF, a0)));
+      Smooth.outline(context, Math.round(bx0), Math.round(by), Math.round(bw), Math.round(bh), 6, this.c(0x2AFFFFFF));
+      Smooth.rect(context, Math.round(bx1), Math.round(by), Math.round(bw), Math.round(bh), 6, this.c(MenuKit.lerp(CorzTheme.accent(), -1, 0.2F * a1)));
+      String s0 = "Cancel";
+      String s1 = "Unlock";
+      this.text(context, s0, "geist-semibold.ttf", bx0 + (bw - width(s0, "geist-semibold.ttf", 7.2F)) / 2.0F, by + 14.0F, 7.2F, TEXT);
+      this.text(context, s1, "geist-semibold.ttf", bx1 + (bw - width(s1, "geist-semibold.ttf", 7.2F)) / 2.0F, by + 14.0F, 7.2F, onAccent());
+      this.hit("lockCancel", bx0, by, bw, bh, null);
+      this.hit("lockOpen", bx1, by, bw, bh, null);
    }
 
-   private List<HModule> filterCosmetics(List<HModule> modules) {
-      if (this.cosmeticFilter == null) {
-         return modules;
-      }
+   // ---------------------------------------------------------------- theme page
 
-      List<HModule> out = new ArrayList<>();
-
-      for (HModule module : modules) {
-         if (CosmeticPreview.kindFor(module) == this.cosmeticFilter) {
-            out.add(module);
-         }
-      }
-
-      return out;
-   }
-
-   private void drawGrid(GuiGraphics var1, List<HModule> var2, int var3, int var4) {
-      boolean cosmetics = category == HCategory.COSMETICS;
-      int var5 = this.selected == null || cosmetics ? 2 : 1;
-      float var6 = (float)(this.gridW - 5 * (var5 - 1)) / var5;
-      int var7 = (var2.size() + var5 - 1) / var5;
-      int cardH = cosmetics ? 58 : 26;
-      int step = cardH + 5;
-      this.content = var7 * step - 5;
-      this.view = this.gridH;
-      this.scrollTarget = Math.max(0.0F, Math.min(this.scrollTarget, Math.max(0.0F, this.content - this.view)));
-      this.scroll = MenuKit.approach(this.scroll, this.scrollTarget, 10.0F, this.delta);
-      if (var2.isEmpty()) {
-         this.text(var1, cosmetics ? "No cosmetics found" : "No modules found", "geist-medium.ttf", this.gridX + 2, this.gridY + 12, 7.0F, -7434602);
-      } else {
-         boolean var8 = var3 >= this.gridX && var3 < this.gridX + this.gridW && var4 >= this.gridY && var4 < this.gridY + this.gridH;
-         if (cosmetics) {
-            CosmeticPreview.pump();
-         }
-         var1.enableScissor(this.gridX - 2, this.gridY - 2, this.gridX + this.gridW + 2, this.gridY + this.gridH);
-
-         for (int var9 = 0; var9 < var2.size(); var9++) {
-            HModule var10 = (HModule)var2.get(var9);
-            float var11 = this.gridX + var9 % var5 * (var6 + 5.0F);
-            float var12 = this.gridY + var9 / var5 * step - this.scroll;
-            if (!(var12 + cardH < this.gridY) && !(var12 > this.gridY + this.gridH)) {
-               boolean var13 = var8 && var3 >= var11 && var3 < var11 + var6 && var4 >= var12 && var4 < var12 + cardH;
-               if (cosmetics) {
-                  this.drawCosmeticCard(var1, var10, var11, var12, var6, var13);
-               } else {
-                  this.drawCard(var1, var10, var11, var12, var6, var13);
-               }
-
-               float var14 = Math.max(var12, this.gridY);
-               float var15 = Math.min(var12 + cardH, this.gridY + this.gridH);
-               if (var15 > var14) {
-                  if (!cosmetics) {
-                     this.hit("card", var11, var14, var6, var15 - var14, var10);
-                  } else {
-                     float toggleX = var11 + var6 - 30.0F;
-                     float toggleY = Math.max(var12 + 22.0F, this.gridY);
-                     float toggleBottom = Math.min(var12 + 38.0F, this.gridY + this.gridH);
-                     if (toggleBottom > toggleY) {
-                        this.hit("cosToggle", toggleX, toggleY, 24.0F, toggleBottom - toggleY, var10);
-                     }
-                  }
-               }
-            }
-         }
-
-         var1.disableScissor();
-         if (this.content > this.view + 1.0F) {
-            float var16 = this.gridH - 4.0F;
-            float var17 = Math.max(18.0F, var16 * this.view / this.content);
-            float var18 = this.gridY + 2.0F + (var16 - var17) * (this.scroll / Math.max(1.0F, this.content - this.view));
-            Smooth.rect(var1, this.gridX + this.gridW + 3, Math.round(var18), 2, Math.round(var17), 1, this.c(989855743));
-         }
-      }
-   }
-
-   private void drawCosmeticCard(GuiGraphics var1, HModule var2, float var3, float var4, float var5, boolean var6) {
-      float var8 = this.anim("card", var2, var6, 8.0F);
-      float var9 = this.anim("on", var2, var2.isActive(), 8.0F);
-      int var10 = Math.round(var3);
-      int var11 = Math.round(var4);
-      int var12 = Math.round(var5);
-      int var13 = CorzTheme.accent();
-      if (var2.cardBackgroundEnabled()) {
-         Smooth.rect(var1, var10, var11, var12, 58, 7, this.c(MenuKit.lerp(201326591, 452984831, var8)));
-         if (var9 > 0.01F) {
-            Smooth.rect(var1, var10, var11, var12, 58, 7, this.c(MenuKit.withAlpha(var13, Math.round(30.0F * var9))));
-         }
-      }
-
-      Smooth.outline(var1, var10, var11, var12, 58, 7, this.c(MenuKit.lerp(MenuKit.lerp(318767103, 822083583, var8), MenuKit.withAlpha(var13, 160), var9)));
-
-      int thumb = 44;
-      int tx = var10 + 7;
-      int ty = var11 + 7;
-      Smooth.rect(var1, tx, ty, thumb, thumb, 6, this.c(167772160));
-      Smooth.outline(var1, tx, ty, thumb, thumb, 6, this.c(318767103));
-      if (var9 > 0.01F) {
-         Smooth.outline(var1, tx, ty, thumb, thumb, 6, this.c(MenuKit.withAlpha(var13, Math.round(170.0F * var9))));
-      }
-      CosmeticPreview.Preview preview = CosmeticPreview.forModule(var2, 96);
-      if (preview != null) {
-         int dw = preview.width();
-         int dh = preview.height();
-         float scale = Math.min((float)(thumb - 4) / dw, (float)(thumb - 4) / dh);
-         if (scale > 1.0F) {
-            scale = 1.0F;
-         }
-         dw = Math.max(1, Math.round(dw * scale));
-         dh = Math.max(1, Math.round(dh * scale));
-         var1.blit(
-            RenderPipelines.GUI_TEXTURED,
-            preview.id(),
-            tx + (thumb - dw) / 2,
-            ty + (thumb - dh) / 2,
-            0.0F,
-            0.0F,
-            dw,
-            dh,
-            preview.width(),
-            preview.height(),
-            preview.width(),
-            preview.height(),
-            this.c(-1)
-         );
-      } else {
-         Icons.draw(var1, Icons.Icon.SPARKLE, tx + thumb / 2 - 7, ty + thumb / 2 - 7, 14, this.c(-10724252));
-      }
-
-      float toggleX = var3 + var5 - 30.0F;
-      this.toggle(var1, toggleX, var4 + 23.0F, var9);
-      float textX = tx + thumb + 8.0F;
-      float textW = Math.max(24.0F, toggleX - 6.0F - textX);
-      String title = fit(Theme.label(var2.name), "geist-semibold.ttf", textW, 7.4F);
-      this.text(var1, title, "geist-semibold.ttf", textX, var4 + 17.0F, 7.4F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
-      CosmeticKind cardKind = CosmeticPreview.kindFor(var2);
-      String sub = cardKind != null ? cardKind.title : "Cosmetic";
-      this.text(var1, fit(sub, "geist-medium.ttf", textW, 6.2F), "geist-medium.ttf", textX, var4 + 29.0F, 6.2F, -10724252);
-      String state = var2.isActive() ? "On" : "Off";
-      this.text(var1, state, "geist-semibold.ttf", var10 + 10.0F, var11 + 50.0F, 6.2F, var2.isActive() ? var13 : -10724252);
-   }
-
-   private void drawCard(GuiGraphics var1, HModule var2, float var3, float var4, float var5, boolean var6) {
-      float var8 = this.anim("card", var2, var6, 8.0F);
-      float var9 = this.anim("on", var2, var2.isActive(), 8.0F);
-      int var10 = Math.round(var3);
-      int var11 = Math.round(var4);
-      int var12 = Math.round(var5);
-      int var13 = CorzTheme.accent();
-      if (var2.cardBackgroundEnabled()) {
-         Smooth.rect(var1, var10, var11, var12, 26, 6, this.c(MenuKit.lerp(201326591, 452984831, var8)));
-         if (var9 > 0.01F) {
-            Smooth.rect(var1, var10, var11, var12, 26, 6, this.c(MenuKit.withAlpha(var13, Math.round(36.0F * var9))));
-         }
-      }
-
-      Smooth.outline(var1, var10, var11, var12, 26, 6, this.c(MenuKit.lerp(MenuKit.lerp(318767103, 822083583, var8), MenuKit.withAlpha(var13, 160), var9)));
-      if (var2 == this.selected) {
-         Smooth.outline(var1, var10, var11, var12, 26, 6, this.c(-655035147));
-      }
-
-      float var14 = var3 + var5 - 30.0F;
-      this.toggle(var1, var14, var4 + 7.0F, var9);
-      float var15 = var14 - 8.0F;
-      boolean var7 = var2 == this.binding;
-      if (var7 || var2.getKey() != -1) {
-         String var17 = var7 ? "..." : MenuKit.keyName(var2.getKey()).toUpperCase(Locale.ROOT);
-         float var18 = width(var17, "geist-semibold.ttf", 6.4F) + 10.0F;
-         Smooth.rect(var1, Math.round(var15 - var18), var11 + 7, Math.round(var18), 12, 4, this.c(var7 ? MenuKit.withAlpha(var13, 90) : 352321535));
-         Smooth.outline(var1, Math.round(var15 - var18), var11 + 7, Math.round(var18), 12, 4, this.c(var7 ? MenuKit.withAlpha(var13, 210) : 486539263));
-         this.text(var1, var17, "geist-semibold.ttf", var15 - var18 + 5.0F, var11 + 15.6F, 6.4F, var7 ? -723723 : -7434602);
-         var15 -= var18 + 8.0F;
-      }
-
-      String var22 = Theme.label(var2.name);
-      float var23 = Math.max(30.0F, var15 - var3 - 12.0F);
-      String var19 = fit(var22, "geist-semibold.ttf", var23, 7.6F);
-      this.text(var1, var19, "geist-semibold.ttf", var3 + 10.0F, var4 + 16.6F, 7.6F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
-      float var20 = var3 + 10.0F + width(var19, "geist-semibold.ttf", 7.6F) + 9.0F;
-      String var21 = fit(var2.description, "geist-medium.ttf", var15 - var20, 6.4F);
-      if (!var21.isEmpty()) {
-         this.text(var1, var21, "geist-medium.ttf", var20, var4 + 16.2F, 6.4F, -10724252);
-      }
-   }
-
-   private void drawDrawer(GuiGraphics var1, int var2, int var3, int var4, int var5, int var6, int var7) {
-      Smooth.rect(var1, var2, var3, var4, var5, 7, this.c(201326591));
-      Smooth.outline(var1, var2, var3, var4, var5, 7, this.c(452984831));
-      this.text(var1, fit(Theme.label(this.selected.name), "geist-semibold.ttf", var4 - 40, 8.6F), "geist-semibold.ttf", var2 + 10, var3 + 17.0F, 8.6F, -723723);
-      this.text(var1, fit(this.selected.description, "geist-medium.ttf", var4 - 20, 6.4F), "geist-medium.ttf", var2 + 10, var3 + 29.0F, 6.4F, -10724252);
-      float var8 = var2 + var4 - 18;
-      boolean var9 = var6 >= var8 - 4.0F && var6 < var8 + 14.0F && var7 >= var3 + 6 && var7 < var3 + 22;
-      Icons.draw(var1, Icons.Icon.CLOSE, Math.round(var8), var3 + 9, 8, this.c(var9 ? -723723 : -10724252));
-      this.hit("drawerClose", var8 - 4.0F, var3 + 6, 18.0F, 16.0F, null);
-      var1.fill(var2 + 1, var3 + 37, var2 + var4 - 1, var3 + 38, this.c(385875967));
-      this.pane.render(var1, var2 + 10, var3 + 44, var4 - 22, var5 - 50, var6, var7, this.alpha, this.delta);
-   }
-
-   private void drawLock(GuiGraphics var1, int var2, int var3, int var4, int var5) {
-      float var6 = var2 + var3 / 2.0F;
-      float var7 = this.gridY + Math.max(16.0F, this.gridH * 0.22F);
-      this.lock(var1, var6, var7, 13.0F, -723723);
-      String var8 = "??? is locked";
-      this.text(var1, var8, "geist-semibold.ttf", var6 - width(var8, "geist-semibold.ttf", 10.0F) / 2.0F, var7 + 26.0F, 10.0F, -723723);
-      String[] var9 = new String[]{"Secret modules are hidden in this tab.", "Press Up, Down, Right, Left to unlock it."};
-
-      for (int var10 = 0; var10 < var9.length; var10++) {
-         this.text(var1, var9[var10], "geist-medium.ttf", var6 - width(var9[var10], "geist-medium.ttf", 6.8F) / 2.0F, var7 + 42.0F + var10 * 11, 6.8F, -7434602);
-      }
-
-      float var20 = 96.0F;
-      float var11 = 20.0F;
-      float var12 = var7 + 70.0F;
-      float var13 = 8.0F;
-      float var14 = var6 - var20 - var13 / 2.0F;
-      float var15 = var6 + var13 / 2.0F;
-      boolean var16 = var4 >= var14 && var4 < var14 + var20 && var5 >= var12 && var5 < var12 + var11;
-      boolean var17 = var4 >= var15 && var4 < var15 + var20 && var5 >= var12 && var5 < var12 + var11;
-      this.soft(var1, Math.round(var14), Math.round(var12), Math.round(var20), Math.round(var11), 7, this.anim("lockCancel", this, var16, 8.0F));
-      Smooth.rect(
-         var1,
-         Math.round(var15),
-         Math.round(var12),
-         Math.round(var20),
-         Math.round(var11),
-         7,
-         this.c(MenuKit.lerp(CorzTheme.accent(), -1, 0.35F * this.anim("lockOpen", this, var17, 8.0F)))
-      );
-      String var18 = "Cancel";
-      String var19 = "Unlock";
-      this.text(var1, var18, "geist-semibold.ttf", var14 + (var20 - width(var18, "geist-semibold.ttf", 7.2F)) / 2.0F, var12 + 13.2F, 7.2F, -723723);
-      this.text(var1, var19, "geist-semibold.ttf", var15 + (var20 - width(var19, "geist-semibold.ttf", 7.2F)) / 2.0F, var12 + 13.2F, 7.2F, -15856112);
-      this.hit("lockCancel", var14, var12, var20, var11, null);
-      this.hit("lockOpen", var15, var12, var20, var11, null);
-   }
-
-   private void drawTabSettings(GuiGraphics var1, int var2, int var3) {
-      int left = this.wx + 24;
-      int right = this.wx + this.ww - 24;
-      int width = right - left;
-      int y = this.wy + 30 + 1;
-      this.text(var1, "Settings", "geist-semibold.ttf", left, y + 22.0F, 10.0F, -723723);
-      this.text(var1, fit("RightShift menu and client options", "geist-medium.ttf", width, 6.8F), "geist-medium.ttf", left, y + 35.0F, 6.8F, -7434602);
-      var1.fill(left, y + 43, right, y + 44, this.c(385875967));
-      int cardY = y + 54;
-      int cardH = 118;
-      Smooth.rect(var1, left, cardY, width, cardH, 7, this.c(201326591));
-      Smooth.outline(var1, left, cardY, width, cardH, 7, this.c(452984831));
-      this.text(var1, "RShift Menu", "geist-semibold.ttf", left + 12, cardY + 16.0F, 8.0F, -723723);
-      this.text(var1, "Choose which menu opens when you press Right Shift.", "geist-medium.ttf", left + 12, cardY + 28.0F, 6.4F, -10724252);
-      String current = ClientSettings.rshiftMenuStyle();
-      String[] styles = ClientSettings.RSHIFT_MENU_STYLES.toArray(new String[0]);
+   private void drawThemePage(GuiGraphics context, float mx, float my, long now) {
+      int cw = (CONT_W - 6) / 2;
+      int ch = 44;
       int gap = 6;
-      int bw = Math.max(70, (width - 24 - gap * 2) / 3);
-      int bh = 24;
-      int bx0 = left + 12;
-      int by0 = cardY + 42;
-      for (int i = 0; i < styles.length; i++) {
-         int bx = bx0 + (i % 3) * (bw + gap);
-         int by = by0 + (i / 3) * (bh + 6);
-         boolean selected = styles[i].equals(current);
-         boolean hover = var2 >= bx && var2 < bx + bw && var3 >= by && var3 < by + bh;
-         Smooth.rect(var1, bx, by, bw, bh, 6, this.c(selected ? CorzTheme.accent() : (hover ? MenuKit.withAlpha(16777215, 22) : MenuKit.withAlpha(16777215, 10))));
-         Smooth.outline(var1, bx, by, bw, bh, 6, this.c(selected ? 0xFFD6C7FF : 0x338B5CF6));
-         this.text(var1, styles[i], "geist-semibold.ttf", bx + 10, by + 15.0F, 6.8F, selected ? -15856112 : (hover ? -723723 : -4012338));
-         this.hit("styleOpt", bx, by, bw, bh, styles[i]);
+      for (int i = 0; i < CorzTheme.NAMES.length; i++) {
+         int col = i % 2;
+         int row = i / 2;
+         float x = this.gridX + col * (cw + 6);
+         float y = this.gridY + row * (ch + 6);
+         float t = intro(this.pageBorn + (long)(i * 22.0 * 1000000.0), now, 0, 0.0F);
+         if (t <= 0.002F) {
+            continue;
+         }
+         boolean sel = CorzTheme.selected() == i;
+         boolean hover = t > 0.6F && mx >= x && mx < x + cw && my >= y && my < y + ch;
+         float hov = this.anim("tcard", i, hover, 14.0F);
+         float selA = this.anim("tsel", i, sel, 12.0F);
+         int accent = CorzTheme.colorAt(i);
+         this.localAlpha = t;
+         Smooth.rect(context, Math.round(x), Math.round(y), cw, ch, 7, this.c(MenuKit.lerp(0x14FFFFFF, 0x26FFFFFF, hov)));
+         if (selA > 0.01F) {
+            Smooth.rect(context, Math.round(x), Math.round(y), cw, ch, 7, this.c(MenuKit.withAlpha(accent, Math.round(24.0F * selA))));
+         }
+         int ol = MenuKit.lerp(MenuKit.lerp(0x1FFFFFFF, 0x3AFFFFFF, hov), accent, selA);
+         Smooth.outline(context, Math.round(x), Math.round(y), cw, ch, 7, this.c(ol));
+         this.text(context, CorzTheme.NAMES[i], "geist-semibold.ttf", x + 11.0F, y + 15.5F, 7.8F, MenuKit.lerp(MUTED, TEXT, Math.max(hov, selA)));
+         Smooth.circle(context, Math.round(x + cw - 17), Math.round(y + 11), 6, this.c(MenuKit.lerp(0x1FFFFFFF, accent, selA)));
+         if (selA > 0.05F) {
+            CHECK_ICON.draw(context, x + cw - 21.0F, y + 7.0F, 8.0F, this.c(MenuKit.lerp(0x00FFFFFF, 0xFFFFFFFF, selA)));
+         }
+         int[] sw = new int[]{
+            MenuKit.lerp(accent, 0xFF000000, 0.55F), accent, MenuKit.lerp(accent, 0xFFFFFFFF, 0.32F), MenuKit.lerp(accent, 0xFFFFFFFF, 0.68F)
+         };
+         float barX = x + 11.0F;
+         float barY = y + 23.0F;
+         float barW = cw - 22.0F;
+         float seg = (barW - 6.0F) / 4.0F;
+         for (int s = 0; s < 4; s++) {
+            Smooth.rect(context, Math.round(barX + s * (seg + 2.0F)), Math.round(barY), Math.round(seg), 10, 3, this.c(sw[s]));
+         }
+         this.localAlpha = 1.0F;
+         if (t > 0.5F) {
+            this.hit("palette", x, y, cw, ch, i);
+         }
+      }
+      this.content = 0.0F;
+      this.maxScroll = 0.0F;
+      this.scroll = 0.0F;
+      this.scrollTarget = 0.0F;
+   }
+
+   // ---------------------------------------------------------------- settings page
+
+   private void drawSettingsPage(GuiGraphics context, float mx, float my, long now) {
+      int x = Math.round(this.gridX);
+      int w = CONT_W;
+      float y = this.gridY - this.scroll;
+      int accent = CorzTheme.accent();
+
+      // total height
+      float total = 96 + 6 + 64 + 6 + 60 + 6 + 60 + 6 + 60;
+      this.content = total;
+      this.maxScroll = Math.max(0.0F, total - this.gridH);
+      this.scrollTarget = Math.max(0.0F, Math.min(this.scrollTarget, this.maxScroll));
+      this.scroll = MenuKit.approach(this.scroll, this.scrollTarget, 16.0F, this.delta);
+      if (Math.abs(this.scroll - this.scrollTarget) < 0.05F) {
+         this.scroll = this.scrollTarget;
+      }
+      y = this.gridY - this.scroll;
+
+      context.enableScissor(x - 2, Math.round(this.gridY), x + w + 8, Math.round(this.gridY + this.gridH));
+
+      float t0 = intro(this.pageBorn, now, 0, 0.0F);
+      if (y + 96.0F > this.gridY && y < this.gridY + this.gridH) {
+         this.localAlpha = t0;
+         this.settingsCard(context, x, y, w, 96, "Menu Style", "Choose which menu opens when you press Right Shift.");
+         String current = ClientSettings.rshiftMenuStyle();
+         List<String> styles = ClientSettings.RSHIFT_MENU_STYLES;
+         int cols = 3;
+         int gap = 6;
+         int bw = (w - 20 - gap * (cols - 1)) / cols;
+         int bh = 24;
+         for (int i = 0; i < styles.size(); i++) {
+            int bx = x + 10 + (i % cols) * (bw + gap);
+            int by = Math.round(y + 40.0F) + (i / cols) * (bh + 5);
+            boolean sel = styles.get(i).equals(current);
+            boolean hov = t0 > 0.6F && mx >= bx && mx < bx + bw && my >= by && my < by + bh;
+            float ha = this.anim("style", styles.get(i), hov, 14.0F);
+            float sa = this.anim("styleSel", styles.get(i), sel, 12.0F);
+            Smooth.rect(context, bx, by, bw, bh, 6, this.c(MenuKit.lerp(MenuKit.lerp(0x16FFFFFF, 0x2EFFFFFF, ha), accent, sa)));
+            Smooth.outline(context, bx, by, bw, bh, 6, this.c(MenuKit.lerp(MenuKit.lerp(0x22FFFFFF, 0x44FFFFFF, ha), accent, sa)));
+            String label = MenuKit.fit(styles.get(i), bw - 12.0F, 6.8F, true);
+            this.text(context, label, "geist-semibold.ttf", bx + 8.0F, by + 15.6F, 6.8F, sel ? onAccent() : MenuKit.lerp(MUTED, TEXT, ha));
+            if (t0 > 0.5F) {
+               this.hit("styleOpt", bx, by, bw, bh, styles.get(i));
+            }
+         }
+         this.localAlpha = 1.0F;
+      }
+      y += 102.0F;
+
+      float t1 = intro(this.pageBorn, now, 1, 40.0F);
+      if (y + 64.0F > this.gridY && y < this.gridY + this.gridH) {
+         this.localAlpha = t1;
+         this.settingsCard(context, x, y, w, 64, "Menu Size", "How big the Right Shift menu is. Works in every menu style.");
+         int my0 = Math.round(y + 36.0F);
+         int minusX = x + 10;
+         int plusX = minusX + 28 + 78;
+         boolean mh = t1 > 0.6F && mx >= minusX && mx < minusX + 24 && my >= my0 && my < my0 + 22;
+         boolean ph = t1 > 0.6F && mx >= plusX && mx < plusX + 24 && my >= my0 && my < my0 + 22;
+         float ma = this.anim("sz", "m", mh, 14.0F);
+         float pa = this.anim("sz", "p", ph, 14.0F);
+         Smooth.rect(context, minusX, my0, 24, 22, 6, this.c(MenuKit.lerp(0x16FFFFFF, 0x30FFFFFF, ma)));
+         Smooth.rect(context, plusX, my0, 24, 22, 6, this.c(MenuKit.lerp(0x16FFFFFF, 0x30FFFFFF, pa)));
+         Smooth.outline(context, minusX, my0, 24, 22, 6, this.c(0x22FFFFFF));
+         Smooth.outline(context, plusX, my0, 24, 22, 6, this.c(0x22FFFFFF));
+         this.text(context, "-", "geist-semibold.ttf", minusX + 9.5F, my0 + 15.0F, 8.0F, MenuKit.lerp(MUTED, TEXT, ma));
+         this.text(context, "+", "geist-semibold.ttf", plusX + 8.5F, my0 + 15.0F, 8.0F, MenuKit.lerp(MUTED, TEXT, pa));
+         this.text(context, Math.round(ClientSettings.rshiftMenuSize() * 100.0F) + "%", "geist-medium.ttf", minusX + 34.0F, my0 + 15.0F, 6.8F, TEXT);
+         if (t1 > 0.5F) {
+            this.hit("sizeMinus", minusX, my0, 24, 22, null);
+            this.hit("sizePlus", plusX, my0, 24, 22, null);
+         }
+         this.localAlpha = 1.0F;
+      }
+      y += 70.0F;
+
+      float t2 = intro(this.pageBorn, now, 2, 80.0F);
+      if (y + 60.0F > this.gridY && y < this.gridY + this.gridH) {
+         this.localAlpha = t2;
+         this.settingsCard(context, x, y, w, 60, "Client Settings", "Open the full OctoClient settings page.");
+         this.buttonRow(context, "Open Settings", x + 10, Math.round(y + 34.0F), 132, 22, "openSettings", mx, my, t2, accent);
+         this.localAlpha = 1.0F;
+      }
+      y += 66.0F;
+
+      float t3 = intro(this.pageBorn, now, 3, 120.0F);
+      if (y + 60.0F > this.gridY && y < this.gridY + this.gridH) {
+         this.localAlpha = t3;
+         this.settingsCard(context, x, y, w, 60, "Configs", "Open the OctoClient config manager.");
+         this.buttonRow(context, "Open Configs", x + 10, Math.round(y + 34.0F), 132, 22, "openConfigs", mx, my, t3, accent);
+         this.localAlpha = 1.0F;
+      }
+      y += 66.0F;
+
+      float t4 = intro(this.pageBorn, now, 4, 160.0F);
+      if (y + 60.0F > this.gridY && y < this.gridY + this.gridH) {
+         this.localAlpha = t4;
+         this.settingsCard(context, x, y, w, 60, "Edit HUD", "Move and edit the HUD panels.");
+         this.buttonRow(context, "Edit HUD", x + 10, Math.round(y + 34.0F), 132, 22, "editHud", mx, my, t4, accent);
+         this.localAlpha = 1.0F;
       }
 
-      int card2Y = cardY + cardH + 10;
-      Smooth.rect(var1, left, card2Y, width, 78, 7, this.c(201326591));
-      Smooth.outline(var1, left, card2Y, width, 78, 7, this.c(452984831));
-      this.text(var1, "Menu Size", "geist-semibold.ttf", left + 12, card2Y + 16.0F, 8.0F, -723723);
-      this.text(var1, "How big the RightShift menu is in every menu style.", "geist-medium.ttf", left + 12, card2Y + 28.0F, 6.4F, -10724252);
-      int minusX = left + 12;
-      int plusX = minusX + 28 + 72;
-      int sizeY = card2Y + 40;
-      boolean minusHover = var2 >= minusX && var2 < minusX + 24 && var3 >= sizeY && var3 < sizeY + 22;
-      boolean plusHover = var2 >= plusX && var2 < plusX + 24 && var3 >= sizeY && var3 < sizeY + 22;
-      Smooth.rect(var1, minusX, sizeY, 24, 22, 6, this.c(minusHover ? MenuKit.withAlpha(16777215, 28) : MenuKit.withAlpha(16777215, 12)));
-      Smooth.rect(var1, plusX, sizeY, 24, 22, 6, this.c(plusHover ? MenuKit.withAlpha(16777215, 28) : MenuKit.withAlpha(16777215, 12)));
-      Smooth.outline(var1, minusX, sizeY, 24, 22, 6, this.c(0x338B5CF6));
-      Smooth.outline(var1, plusX, sizeY, 24, 22, 6, this.c(0x338B5CF6));
-      this.text(var1, "-", "geist-semibold.ttf", minusX + 10, sizeY + 15.0F, 7.5F, -723723);
-      this.text(var1, "+", "geist-semibold.ttf", plusX + 9, sizeY + 15.0F, 7.5F, -723723);
-      this.text(var1, Math.round(ClientSettings.rshiftMenuSize() * 100.0F) + "%", "geist-medium.ttf", minusX + 34, sizeY + 15.0F, 6.8F, -723723);
-      this.hit("sizeMinus", minusX, sizeY, 24, 22, null);
-      this.hit("sizePlus", plusX, sizeY, 24, 22, null);
+      context.disableScissor();
+   }
 
-      int card3Y = card2Y + 88;
-      Smooth.rect(var1, left, card3Y, width, 76, 7, this.c(201326591));
-      Smooth.outline(var1, left, card3Y, width, 76, 7, this.c(452984831));
-      this.text(var1, "Client Settings", "geist-semibold.ttf", left + 12, card3Y + 16.0F, 8.0F, -723723);
-      this.text(var1, "Open the full OctoClient settings page.", "geist-medium.ttf", left + 12, card3Y + 28.0F, 6.4F, -10724252);
-      boolean hover = var2 >= left + 12 && var2 < left + 12 + 150 && var3 >= card3Y + 40 && var3 < card3Y + 62;
-      Smooth.rect(var1, left + 12, card3Y + 40, 150, 22, 6, this.c(hover ? MenuKit.withAlpha(CorzTheme.accent(), 90) : MenuKit.withAlpha(16777215, 12)));
-      Smooth.outline(var1, left + 12, card3Y + 40, 150, 22, 6, this.c(0x338B5CF6));
-      this.text(var1, "Open Settings", "geist-semibold.ttf", left + 22, card3Y + 54.0F, 6.8F, -723723);
-      this.hit("openSettings", left + 12, card3Y + 40, 150, 22, null);
-      int card4Y = card3Y + 86;
-      Smooth.rect(var1, left, card4Y, width, 64, 7, this.c(201326591));
-      Smooth.outline(var1, left, card4Y, width, 64, 7, this.c(452984831));
-      this.text(var1, "Theme Palettes", "geist-semibold.ttf", left + 12, card4Y + 16.0F, 8.0F, -723723);
-      this.text(var1, "Click a palette to theme the Corz menu.", "geist-medium.ttf", left + 12, card4Y + 28.0F, 6.4F, -10724252);
-      int sw = Math.max(24, (width - 24 - 18) / 4);
-      for (int i = 0; i < CorzTheme.NAMES.length; i++) {
-         int px = left + 12 + (i % 4) * (sw + 6);
-         int py = card4Y + 34 + (i / 4) * 13;
-         int ph = 11;
-         int color = CorzTheme.colorAt(i);
-         boolean sel = CorzTheme.selected() == i;
-         boolean hov = var2 >= px && var2 < px + sw && var3 >= py && var3 < py + ph;
-         Smooth.rect(var1, px, py, sw, ph, 5, this.c(color));
-         if (sel || hov) {
-            Smooth.outline(var1, px, py, sw, ph, 5, this.c(sel ? -1 : 654311423));
+   private void settingsCard(GuiGraphics context, int x, float y, int w, int h, String title, String desc) {
+      int y0 = Math.round(y);
+      Smooth.rect(context, x, y0, w, h, 7, this.c(0x12FFFFFF));
+      Smooth.outline(context, x, y0, w, h, 7, this.c(0x1FFFFFFF));
+      this.text(context, title, "geist-semibold.ttf", x + 11.0F, y + 16.0F, 8.0F, TEXT);
+      this.text(context, MenuKit.fit(desc, w - 22.0F, 6.2F, false), "geist-medium.ttf", x + 11.0F, y + 27.5F, 6.2F, MUTED);
+   }
+
+   private void buttonRow(GuiGraphics context, String label, int bx, int by, int bw, int bh, String kind, float mx, float my, float t, int accent) {
+      boolean hover = t > 0.6F && mx >= bx && mx < bx + bw && my >= by && my < by + bh;
+      float a = this.anim("btn", kind, hover, 14.0F);
+      Smooth.rect(context, bx, by, bw, bh, 6, this.c(MenuKit.lerp(0x16FFFFFF, MenuKit.withAlpha(accent, 96), a)));
+      Smooth.outline(context, bx, by, bw, bh, 6, this.c(MenuKit.lerp(0x22FFFFFF, MenuKit.withAlpha(accent, 190), a)));
+      this.text(context, label, "geist-semibold.ttf", bx + 10.0F, by + 14.6F, 6.8F, MenuKit.lerp(MUTED, TEXT, a));
+      if (t > 0.5F) {
+         this.hit(kind, bx, by, bw, bh, null);
+      }
+   }
+
+   private void drawScrollbar(GuiGraphics context, long now) {
+      if (this.maxScroll <= 0.5F) {
+         return;
+      }
+      boolean active = now - this.lastScrollNanos < 900000000L;
+      float progress = this.anims.getOrDefault("sbar", active ? 1.0F : 0.0F);
+      float next = MenuKit.approach(progress, active ? 1.0F : 0.0F, active ? 16.0F : 7.0F, this.delta);
+      this.anims.put("sbar", next);
+      if (next < 0.01F) {
+         return;
+      }
+      float trackH = this.gridH - 4.0F;
+      float thumbH = Math.max(20.0F, trackH * this.gridH / Math.max(1.0F, this.content));
+      float thumbY = this.gridY + 2.0F + (trackH - thumbH) * (this.scroll / Math.max(1.0F, this.maxScroll));
+      int x = Math.round(this.gridX + this.gridW + 6.0F);
+      Smooth.rect(context, x, Math.round(thumbY), 2, Math.round(thumbH), 1, this.c(MenuKit.withAlpha(0xFFFFFF, Math.round(110.0F * next))));
+   }
+
+   // ---------------------------------------------------------------- input
+
+   private boolean inPane(double mx, double my) {
+      if (this.paneModule == null || this.page != Page.MODULES) {
+         return false;
+      }
+      return mx >= this.paneX && mx < this.paneX + this.paneW && my >= this.paneY && my < this.paneY + this.paneH
+         && my >= this.gridY && my < this.gridY + this.gridH;
+   }
+
+   private float toVirtualX(double raw) {
+      float mx = (float)raw / this.z;
+      float center = this.wx + PW / 2.0F;
+      return (mx - center) / this.panelScale + center;
+   }
+
+   private float toVirtualY(double raw) {
+      float my = (float)raw / this.z;
+      float center = this.wy + PH / 2.0F;
+      return (my - center) / this.panelScale + center;
+   }
+
+   @Override
+   public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+      if (this.closing) {
+         return true;
+      }
+      float mx = this.toVirtualX(event.x());
+      float my = this.toVirtualY(event.y());
+      int button = event.button();
+
+      if (this.binding != null) {
+         int mouseKey = dev.octoclient.util.KeyState.mouseCode(button);
+         if (mouseKey != 0) {
+            this.binding.setKey(mouseKey);
+            UiSounds.keybind(true);
+         } else {
+            UiSounds.keybind(false);
          }
-         this.hit("palette", px, py, sw, ph, i);
+         this.binding = null;
+         this.swallowUntil = System.currentTimeMillis() + 150L;
+         ConfigManager.save();
+         return true;
+      }
+
+      if (this.inPane(mx, my)) {
+         if (this.selected != null) {
+            this.pane.click(mx, my, button, doubleClick);
+         }
+         return true;
+      }
+
+      Hit hit = this.hitAt(mx, my);
+      if (hit == null) {
+         boolean outside = mx < this.wx || mx > this.wx + PW || my < this.wy || my > this.wy + PH;
+         if (outside && this.open > 0.9F && button == 0) {
+            this.onClose();
+         }
+         return true;
+      }
+
+      switch (hit.kind()) {
+         case "cat": {
+            HCategory picked = (HCategory)hit.target();
+            if (picked != category || this.page != Page.MODULES) {
+               category = picked;
+               this.page = Page.MODULES;
+               this.search = "";
+               this.selected = null;
+               this.pane.show(null);
+               this.scroll = 0.0F;
+               this.scrollTarget = 0.0F;
+               this.highlightInit = false;
+               UiSounds.click();
+            }
+            break;
+         }
+         case "navTheme":
+            if (this.page != Page.THEME) {
+               this.switchPage(Page.THEME);
+               this.highlightInit = false;
+            }
+            break;
+         case "navSettings":
+            if (this.page != Page.SETTINGS) {
+               this.switchPage(Page.SETTINGS);
+               this.highlightInit = false;
+            }
+            break;
+         case "search":
+            this.searchActive = true;
+            break;
+         case "searchClear":
+            this.search = "";
+            this.searchActive = true;
+            this.selected = null;
+            this.pane.show(null);
+            this.scroll = 0.0F;
+            this.scrollTarget = 0.0F;
+            UiSounds.key(0.7F);
+            break;
+         case "close":
+            this.onClose();
+            break;
+         case "card":
+            this.clickCard((HModule)hit.target(), button);
+            break;
+         case "bindPill":
+            this.binding = (HModule)hit.target();
+            UiSounds.click();
+            break;
+         case "palette":
+            CorzTheme.select((Integer)hit.target());
+            UiSounds.click();
+            break;
+         case "styleOpt": {
+            String picked = (String)hit.target();
+            ClientSettings.setRshiftMenuStyle(picked);
+            UiSounds.click();
+            if (ClientSettings.isHeriumMenuStyle(picked)) {
+               this.pane.commit();
+               Minecraft.getInstance().setScreenAndShow(new HeriumPanelScreen(this.parent, false));
+               return true;
+            }
+            if (!ClientSettings.isCorzMenuStyle(picked)) {
+               this.pane.commit();
+               Minecraft.getInstance().setScreenAndShow(null);
+               return true;
+            }
+            break;
+         }
+         case "sizeMinus":
+            ClientSettings.setRshiftMenuSize(ClientSettings.rshiftMenuSize() - 0.05F);
+            UiSounds.click();
+            break;
+         case "sizePlus":
+            ClientSettings.setRshiftMenuSize(ClientSettings.rshiftMenuSize() + 0.05F);
+            UiSounds.click();
+            break;
+         case "openSettings":
+            this.pane.commit();
+            OctoMenuState.openSettings();
+            Minecraft.getInstance().setScreenAndShow(new OctoMenuScreen(this.parent));
+            break;
+         case "openConfigs":
+            this.pane.commit();
+            OctoMenuState.openConfigs();
+            Minecraft.getInstance().setScreenAndShow(new OctoMenuScreen(this.parent));
+            break;
+         case "editHud":
+            this.pane.commit();
+            this.openPurxiyHudEditor();
+            break;
+         case "lockCancel":
+            category = HCategory.ALL;
+            this.highlightInit = false;
+            UiSounds.click();
+            break;
+         case "lockOpen":
+            SecretTabUnlock.unlock();
+            UiSounds.click();
+            break;
+      }
+      return true;
+   }
+
+   private void clickCard(HModule module, int button) {
+      if (button == 2) {
+         this.binding = module.bindable() ? module : null;
+         UiSounds.click();
+      } else if (button == 1) {
+         this.selected = this.selected == module ? null : module;
+         this.pane.show(this.selected);
+         UiSounds.click();
+      } else {
+         module.toggle();
+         MenuKit.touch(module);
+         UiSounds.moduleToggle(module.isActive());
+         ConfigManager.save();
       }
    }
 
@@ -923,329 +1146,125 @@ public final class CorzMenuScreen extends Screen {
       }
    }
 
-   private CorzMenuScreen.Hit hitAt(double var1, double var3) {
-      for (int var5 = this.hits.size() - 1; var5 >= 0; var5--) {
-         if (this.hits.get(var5).contains(var1, var3)) {
-            return this.hits.get(var5);
-         }
-      }
-
-      return null;
-   }
-
-   public boolean mouseClicked(MouseButtonEvent var1, boolean var2) {
-      if (this.closing) {
-         return true;
-      }
-
-      double var4 = var1.x() / this.z;
-      double var6 = var1.y() / this.z;
-      int var8 = var1.button();
-      if (var8 == 0 && this.overGrip(var4, var6)) {
-         this.resizing = true;
-         this.resizeX = var4;
-         this.resizeY = var6;
-         this.resizeW = this.ww;
-         this.resizeH = this.wh;
-         return true;
-      }
-
-      if (this.binding != null) {
-         int mouseKey = dev.octoclient.util.KeyState.mouseCode(var8);
-         if (mouseKey != 0) {
-            this.binding.setKey(mouseKey);
-            UiSounds.keybind(true);
-         } else {
-            UiSounds.keybind(false);
-         }
-         this.binding = null;
-         this.swallowUntil = System.currentTimeMillis() + 150L;
-         ConfigManager.save();
-         return true;
-      }
-
-      boolean var3 = tab != CorzMenuScreen.Tab.MODULES || this.selected != null;
-      if (var3 && this.pane.click(var4, var6, var8, var2)) {
-         return true;
-      }
-
-      CorzMenuScreen.Hit var10 = this.hitAt(var4, var6);
-      if (var10 == null) {
-         return true;
-      }
-
-      switch (var10.kind()) {
-         case "tab":
-            CorzMenuScreen.Tab wanted = (CorzMenuScreen.Tab)var10.target();
-            if (wanted == CorzMenuScreen.Tab.HUD) {
-               this.switchTab(CorzMenuScreen.Tab.MODULES);
-               category = HCategory.HUD;
-               this.search = "";
-               this.selected = null;
-               this.pane.show(null);
-            } else if (wanted == CorzMenuScreen.Tab.CONFIGS) {
-               this.pane.commit();
-               OctoMenuState.openConfigs();
-               Minecraft.getInstance().setScreenAndShow(new OctoMenuScreen(this.parent));
-            } else if (wanted != tab) {
-               this.switchTab(wanted);
-            }
-
-            UiSounds.click();
-            break;
-         case "close":
-            this.onClose();
-            break;
-         case "editHud":
-            this.pane.commit();
-            this.openPurxiyHudEditor();
-            break;
-         case "styleOpt":
-            String picked = (String)var10.target();
-            ClientSettings.setRshiftMenuStyle(picked);
-            UiSounds.click();
-            if (ClientSettings.isHeriumMenuStyle(picked)) {
-               this.pane.commit();
-               Minecraft.getInstance().setScreenAndShow(new HeriumPanelScreen(this.parent, false));
-               return true;
-            }
-            if (!ClientSettings.isCorzMenuStyle(picked)) {
-               this.pane.commit();
-               Minecraft.getInstance().setScreenAndShow(null);
-               return true;
-            }
-            break;
-         case "palette":
-            CorzTheme.select((Integer)var10.target());
-            UiSounds.click();
-            break;
-         case "sizeMinus":
-            ClientSettings.setRshiftMenuSize(ClientSettings.rshiftMenuSize() - 0.05F);
-            UiSounds.click();
-            break;
-         case "sizePlus":
-            ClientSettings.setRshiftMenuSize(ClientSettings.rshiftMenuSize() + 0.05F);
-            UiSounds.click();
-            break;
-         case "openSettings":
-            this.pane.commit();
-            OctoMenuState.openSettings();
-            Minecraft.getInstance().setScreenAndShow(new OctoMenuScreen(this.parent));
-            break;
-         case "cosKind":
-            this.cosmeticFilter = (CosmeticKind)var10.target();
-            this.selected = null;
-            this.pane.show(null);
-            this.scrollTarget = 0.0F;
-            this.scroll = 0.0F;
-            UiSounds.click();
-            break;
-         case "cat":
-            category = (HCategory)var10.target();
-            if (category != HCategory.COSMETICS) {
-               this.cosmeticFilter = null;
-            } else {
-               this.selected = null;
-               this.pane.show(null);
-            }
-            this.search = "";
-            this.selected = null;
-            this.pane.show(null);
-            this.scrollTarget = 0.0F;
-            this.scroll = 0.0F;
-            UiSounds.click();
-            break;
-         case "cosToggle":
-            HModule toggled = (HModule)var10.target();
-            toggled.toggle();
-            MenuKit.touch(toggled);
-            UiSounds.moduleToggle(toggled.isActive());
-            ConfigManager.save();
-            break;
-         case "card":
-            this.clickCard((HModule)var10.target(), var8);
-            break;
-         case "drawerClose":
-            this.selected = null;
-            this.pane.show(null);
-            UiSounds.click();
-            break;
-         case "lockCancel":
-            category = HCategory.ALL;
-            UiSounds.click();
-            break;
-         case "lockOpen":
-            SecretTabUnlock.unlock();
-            UiSounds.click();
-      }
-
-      return true;
-   }
-
-   private void clickCard(HModule var1, int var2) {
-      if (var2 == 2) {
-         this.binding = var1.bindable() ? var1 : null;
-         UiSounds.click();
-      } else if (var2 != 1 && !MenuKit.opensMenu(var1)) {
-         var1.toggle();
-         MenuKit.touch(var1);
-         UiSounds.moduleToggle(var1.isActive());
-         ConfigManager.save();
-      } else {
-         this.selected = this.selected == var1 ? null : var1;
-         this.pane.show(this.selected);
-         UiSounds.click();
-      }
-   }
-
-   public boolean mouseDragged(MouseButtonEvent var1, double var2, double var4) {
-      if (this.resizing) {
-         double var6 = var1.x() / this.z;
-         double var8 = var1.y() / this.z;
-         int var10 = (int)Math.round(this.resizeW + (var6 - this.resizeX) * 2.0);
-         int var11 = (int)Math.round(this.resizeH + (var8 - this.resizeY) * 2.0);
-         options().panelWidth.set(Math.round(Math.clamp(var10, 380, this.vw - 8) * 100.0F / this.vw));
-         options().panelHeight.set(Math.round(Math.clamp(var11, 250, this.vh - 8) * 100.0F / this.vh));
-         return true;
-      } else {
-         return this.pane.drag(var1.x() / this.z, var1.y() / this.z) || super.mouseDragged(var1, var2, var4);
-      }
-   }
-
-   public boolean mouseReleased(MouseButtonEvent var1) {
-      if (this.resizing) {
-         this.resizing = false;
-         ConfigManager.save();
-         return true;
-      } else {
-         return this.pane.release() || super.mouseReleased(var1);
-      }
-   }
-
-   public boolean mouseScrolled(double var1, double var3, double var5, double var7) {
-      boolean var9 = InputConstants.isKeyDown(this.minecraft.getWindow(), 341) || InputConstants.isKeyDown(this.minecraft.getWindow(), 345);
-      boolean var10 = InputConstants.isKeyDown(this.minecraft.getWindow(), 340);
-      if ((tab != CorzMenuScreen.Tab.MODULES || this.selected != null) && this.pane.scroll(var1 /= this.z, var3 /= this.z, var7, var9, var10)) {
-         return true;
-      }
-
-      if (var9 && var7 != 0.0) {
-         options().panelScale.set(options().panelScale.get() + (var7 > 0.0 ? 10 : -10));
-         ConfigManager.save();
-         return true;
-      }
-
-      if (tab == CorzMenuScreen.Tab.MODULES && var1 >= this.gridX && var1 < this.gridX + this.gridW + 6 && var3 >= this.gridY && var3 < this.gridY + this.gridH) {
-         float step = category == HCategory.COSMETICS ? 63.0F : 31.0F;
-         this.scrollTarget = Math.max(0.0F, Math.min(Math.max(0.0F, this.content - this.view), this.scrollTarget - (float)var7 * step));
-      }
-
-      return true;
-   }
-
-   public boolean keyPressed(KeyEvent var1) {
-      if (this.closing) {
-         return true;
-      }
-
-      int var2 = var1.key();
-      if (this.binding == null) {
-         if (this.pane.key(var1)) {
-            return true;
-         }
-
-         if (var2 == 259 && !this.search.isEmpty()) {
-            this.search = this.search.substring(0, this.search.length() - 1);
-            UiSounds.key(0.7F);
-            return true;
-         }
-
-         if (var2 == 256) {
-            if (!this.search.isEmpty()) {
-               this.search = "";
-            } else if (this.selected != null) {
-               this.selected = null;
-               this.pane.show(null);
-            } else {
-               this.onClose();
-            }
-
-            return true;
-         } else if (var2 == options().getKey() && this.search.isEmpty() && !this.pane.typing()) {
-            this.onClose();
-            return true;
-         } else {
-            return super.keyPressed(var1);
-         }
-      } else {
-         this.binding.setKey(var2 != 256 && var2 != 259 && var2 != 261 ? var2 : -1);
-         UiSounds.keybind(this.binding.getKey() != -1);
-         this.binding = null;
-         this.swallowUntil = System.currentTimeMillis() + 150L;
-         ConfigManager.save();
-         return true;
-      }
-   }
-
-   public boolean charTyped(CharacterEvent var1) {
-      if (!this.closing && var1.isAllowedChatCharacter()) {
-         if (System.currentTimeMillis() < this.swallowUntil) {
-            this.swallowUntil = 0L;
-            return true;
-         }
-
-         if (this.pane.typed(var1)) {
-            return true;
-         }
-
-         if (tab != CorzMenuScreen.Tab.MODULES) {
-            return true;
-         }
-
-         String var2 = var1.codepointAsString();
-         if (this.search.isEmpty() && var2.isBlank()) {
-            return true;
-         }
-
-         if (this.search.length() < 40) {
-            this.search = this.search + var2;
-            this.selected = null;
-            this.pane.show(null);
-            this.scrollTarget = 0.0F;
-            this.scroll = 0.0F;
-            UiSounds.key(1.0F);
-         }
-
-         return true;
-      } else {
-         return true;
-      }
+   @Override
+   public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+      float mx = this.toVirtualX(event.x());
+      float my = this.toVirtualY(event.y());
+      return this.pane.drag(mx, my) || super.mouseDragged(event, dragX, dragY);
    }
 
    @Override
-   public void extractRenderState(GuiGraphicsExtractor gfx, int mouseX, int mouseY, float partial) {
-      this.renderPanel(new GuiGraphics(gfx), mouseX, mouseY, partial);
+   public boolean mouseReleased(MouseButtonEvent event) {
+      return this.pane.release() || super.mouseReleased(event);
    }
 
-   private record Hit(String kind, float x, float y, float w, float h, Object target) {
-      boolean contains(double var1, double var3) {
-         return var1 >= this.x && var3 >= this.y && var1 < this.x + this.w && var3 < this.y + this.h;
+   @Override
+   public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+      if (this.closing) {
+         return true;
       }
-   }
-
-   private record Key(String tag, Object target) {
-   }
-
-   private enum Tab {
-      MODULES("Modules"),
-      HUD("HUD"),
-      CONFIGS("Configs"),
-      SETTINGS("Settings");
-
-      final String label;
-
-      Tab(String nullxx) {
-         this.label = nullxx;
+      float mx = this.toVirtualX(mouseX);
+      float my = this.toVirtualY(mouseY);
+      boolean ctrl = InputConstants.isKeyDown(this.minecraft.getWindow(), 341) || InputConstants.isKeyDown(this.minecraft.getWindow(), 345);
+      if (ctrl && scrollY != 0.0) {
+         ClientSettings.setRshiftMenuSize(ClientSettings.rshiftMenuSize() + (scrollY > 0.0 ? 0.05F : -0.05F));
+         return true;
       }
+      if (mx >= this.gridX && mx < this.gridX + this.gridW + 8.0F && my >= this.gridY && my < this.gridY + this.gridH) {
+         float step = 30.0F;
+         this.scrollTarget = Math.max(0.0F, Math.min(this.maxScroll, this.scrollTarget - (float)scrollY * step));
+         this.lastScrollNanos = System.nanoTime();
+         return true;
+      }
+      return true;
+   }
+
+   @Override
+   public boolean keyPressed(KeyEvent event) {
+      if (this.closing) {
+         return true;
+      }
+      int key = event.key();
+      if (this.binding == null) {
+         if (this.selected != null && this.pane.key(event)) {
+            return true;
+         }
+         if (key == 259 && !this.search.isEmpty()) {
+            this.search = this.search.substring(0, this.search.length() - 1);
+            this.selected = null;
+            this.pane.show(null);
+            this.scroll = 0.0F;
+            this.scrollTarget = 0.0F;
+            UiSounds.key(0.7F);
+            return true;
+         }
+         if (key == 256) {
+            if (!this.search.isEmpty()) {
+               this.search = "";
+               this.scroll = 0.0F;
+               this.scrollTarget = 0.0F;
+            } else if (this.selected != null) {
+               this.selected = null;
+               this.pane.show(null);
+            } else if (this.page != Page.MODULES) {
+               this.switchPage(Page.MODULES);
+               this.highlightInit = false;
+            } else {
+               this.onClose();
+            }
+            return true;
+         }
+         if (key == 344 && this.search.isEmpty() && !this.pane.typing()) {
+            if (this.selected == null && this.page == Page.MODULES) {
+               this.onClose();
+            } else {
+               this.selected = null;
+               this.pane.show(null);
+               if (this.page != Page.MODULES) {
+                  this.switchPage(Page.MODULES);
+                  this.highlightInit = false;
+               }
+            }
+            return true;
+         }
+         return super.keyPressed(event);
+      }
+      this.binding.setKey(key != 256 && key != 259 && key != 261 ? key : -1);
+      UiSounds.keybind(this.binding.getKey() != -1);
+      this.binding = null;
+      this.swallowUntil = System.currentTimeMillis() + 150L;
+      ConfigManager.save();
+      return true;
+   }
+
+   @Override
+   public boolean charTyped(CharacterEvent event) {
+      if (this.closing || !event.isAllowedChatCharacter()) {
+         return true;
+      }
+      if (System.currentTimeMillis() < this.swallowUntil) {
+         this.swallowUntil = 0L;
+         return true;
+      }
+      if (this.selected != null && this.pane.typed(event)) {
+         return true;
+      }
+      if (this.page != Page.MODULES) {
+         return true;
+      }
+      String value = event.codepointAsString();
+      if (this.search.isEmpty() && value.isBlank()) {
+         return true;
+      }
+      if (this.search.length() < 40) {
+         this.search = this.search + value;
+         this.searchActive = true;
+         this.selected = null;
+         this.pane.show(null);
+         this.scroll = 0.0F;
+         this.scrollTarget = 0.0F;
+         UiSounds.key(1.0F);
+      }
+      return true;
    }
 }

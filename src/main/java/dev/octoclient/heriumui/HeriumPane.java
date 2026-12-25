@@ -15,6 +15,13 @@ import net.minecraft.client.input.KeyEvent;
 
 /** Settings drawer of the Herium panel. Works on OctoClient settings. */
 final class HeriumPane {
+   /** Optional accent override for the Corz menu style. 0 keeps the Herium purple. */
+   static int accentOverride;
+
+   private static int ac() {
+      return accentOverride != 0 ? accentOverride : MenuKit.accent();
+   }
+
    private static final float ROW = 28.0F;
    private static final float RESET_H = 24.0F;
    private static final float RESET_BUTTON_H = 18.0F;
@@ -113,8 +120,8 @@ final class HeriumPane {
    private void drawReset(GuiGraphics context, int x, int y, int w, int mouseX, int mouseY, float alpha) {
       int h = Math.round(RESET_BUTTON_H);
       boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-      Smooth.rect(context, x, y, w, h, 5, MenuKit.alpha(hover ? MenuKit.withAlpha(MenuKit.accent(), 80) : 352321535, alpha));
-      Smooth.outline(context, x, y, w, h, 5, MenuKit.alpha(hover ? MenuKit.withAlpha(MenuKit.accent(), 200) : 486539263, alpha));
+      Smooth.rect(context, x, y, w, h, 5, MenuKit.alpha(hover ? MenuKit.withAlpha(ac(), 80) : 352321535, alpha));
+      Smooth.outline(context, x, y, w, h, 5, MenuKit.alpha(hover ? MenuKit.withAlpha(ac(), 200) : 486539263, alpha));
       String label = "Reset Settings";
       float tw = MenuKit.width(label, 6.8F, true);
       MenuKit.text(context, label, x + (w - tw) / 2.0F, y + 11.8F, 6.8F, MenuKit.alpha(hover ? -723723 : -7434602, alpha), true);
@@ -130,7 +137,7 @@ final class HeriumPane {
          Smooth.rect(context, x, y, w, Math.round(ROW - 4), 5, MenuKit.alpha(318767103, alpha));
       }
 
-      int accent = MenuKit.accent();
+      int accent = ac();
       String name = MenuKit.fit(setting.getName(), w * 0.48F, 7.2F, false);
       MenuKit.text(context, name, x + 7, y + 9.5F, 7.2F, MenuKit.alpha(-723723, alpha), false);
 
