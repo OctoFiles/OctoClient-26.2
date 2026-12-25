@@ -111,7 +111,8 @@ public class ClientSettings extends Module {
    public static final String RSHIFT_PURXIY = "Purxiy";
    public static final String RSHIFT_PURXIY_SCREEN = "Purxiy Screen";
    public static final String RSHIFT_HERIUM = "Herium";
-   public static final List<String> RSHIFT_MENU_STYLES = List.of(RSHIFT_OCTOCLIENT, RSHIFT_PURXIY, RSHIFT_PURXIY_SCREEN, RSHIFT_HERIUM);
+   public static final String RSHIFT_CORZ = "Corz";
+   public static final List<String> RSHIFT_MENU_STYLES = List.of(RSHIFT_OCTOCLIENT, RSHIFT_PURXIY, RSHIFT_PURXIY_SCREEN, RSHIFT_HERIUM, RSHIFT_CORZ);
    private final ModeSetting rshiftMenu = new ModeSetting(
       "RShift Menu", "Choose which RightShift menu opens", RSHIFT_PURXIY, RSHIFT_MENU_STYLES
    );
@@ -357,6 +358,10 @@ public class ClientSettings extends Module {
 
    public static boolean isHeriumMenuStyle(String style) {
       return RSHIFT_HERIUM.equals(style);
+   }
+
+   public static boolean isCorzMenuStyle(String style) {
+      return RSHIFT_CORZ.equals(style);
    }
 
    public static void setRshiftMenuStyle(String style) {

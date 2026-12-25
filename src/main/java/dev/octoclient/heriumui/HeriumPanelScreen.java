@@ -843,15 +843,15 @@ public final class HeriumPanelScreen extends Screen {
       this.text(var1, "RShift Menu", "geist-semibold.ttf", left + 12, cardY + 16.0F, 8.0F, -723723);
       this.text(var1, "Choose which menu opens when you press Right Shift.", "geist-medium.ttf", left + 12, cardY + 28.0F, 6.4F, -10724252);
       String current = ClientSettings.rshiftMenuStyle();
-      String[] styles = new String[]{ClientSettings.RSHIFT_PURXIY, ClientSettings.RSHIFT_OCTOCLIENT, ClientSettings.RSHIFT_PURXIY_SCREEN, ClientSettings.RSHIFT_HERIUM};
-      int gap = 8;
-      int bw = Math.max(90, Math.min(200, (width - 24 - gap) / 2));
+      String[] styles = ClientSettings.RSHIFT_MENU_STYLES.toArray(new String[0]);
+      int gap = 6;
+      int bw = Math.max(70, (width - 24 - gap * 2) / 3);
       int bh = 24;
       int bx0 = left + 12;
       int by0 = cardY + 42;
       for (int i = 0; i < styles.length; i++) {
-         int bx = bx0 + (i % 2) * (bw + gap);
-         int by = by0 + (i / 2) * (bh + 6);
+         int bx = bx0 + (i % 3) * (bw + gap);
+         int by = by0 + (i / 3) * (bh + 6);
          boolean selected = styles[i].equals(current);
          boolean hover = var2 >= bx && var2 < bx + bw && var3 >= by && var3 < by + bh;
          Smooth.rect(var1, bx, by, bw, bh, 6, this.c(selected ? Theme.accent() : (hover ? MenuKit.withAlpha(16777215, 22) : MenuKit.withAlpha(16777215, 10))));

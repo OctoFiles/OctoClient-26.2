@@ -15,6 +15,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.octoclient.integration.oneconfig.OctoOneConfigUi;
+import dev.octoclient.heriumui.CorzMenuScreen;
 import dev.octoclient.heriumui.HeriumPanelScreen;
 import dev.octoclient.menu.OctoMenuScreen;
 import dev.octoclient.menu.OctoMenuState;
@@ -300,6 +301,11 @@ public class OctoClient implements ClientModInitializer {
             return;
          }
 
+         if (ClientSettings.isCorzMenuStyle(style)) {
+            client.setScreenAndShow(new CorzMenuScreen(client.gui.screen(), openSecret));
+            return;
+         }
+
          if (ClientSettings.isPurxiyMenuStyle(style)) {
             if (PurxiyBridge.openOrClose(client, ClientSettings.isPurxiyScreenStyle(style))) {
                return;
@@ -327,6 +333,7 @@ public class OctoClient implements ClientModInitializer {
       return screen instanceof OctoMenuScreen
          || screen instanceof PurxiyMenuScreen
          || screen instanceof HeriumPanelScreen
+         || screen instanceof CorzMenuScreen
          || "dev.purxiy.gui.menu.PurxiyMenuScreen".equals(screen.getClass().getName());
    }
 
@@ -350,7 +357,7 @@ public class OctoClient implements ClientModInitializer {
    }
 
    private static void closeRShiftMenu(Minecraft client, Screen screen) {
-      boolean animatedPurxiy = !(screen instanceof OctoMenuScreen) && !(screen instanceof PurxiyMenuScreen) && !(screen instanceof HeriumPanelScreen);
+      boolean animatedPurxiy = !(screen instanceof OctoMenuScreen) && !(screen instanceof PurxiyMenuScreen) && !(screen instanceof HeriumPanelScreen) && !(screen instanceof CorzMenuScreen);
       if (!animatedPurxiy) {
          client.setScreenAndShow(null);
       } else {
