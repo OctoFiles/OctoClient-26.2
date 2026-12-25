@@ -1001,8 +1001,19 @@ public final class CorzMenuScreen extends Screen {
             this.openPurxiyHudEditor();
             break;
          case "styleOpt":
-            ClientSettings.setRshiftMenuStyle((String)var10.target());
+            String picked = (String)var10.target();
+            ClientSettings.setRshiftMenuStyle(picked);
             UiSounds.click();
+            if (ClientSettings.isHeriumMenuStyle(picked)) {
+               this.pane.commit();
+               Minecraft.getInstance().setScreenAndShow(new HeriumPanelScreen(this.parent, false));
+               return true;
+            }
+            if (!ClientSettings.isCorzMenuStyle(picked)) {
+               this.pane.commit();
+               Minecraft.getInstance().setScreenAndShow(null);
+               return true;
+            }
             break;
          case "palette":
             CorzTheme.select((Integer)var10.target());

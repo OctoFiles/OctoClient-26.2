@@ -982,8 +982,14 @@ public final class HeriumPanelScreen extends Screen {
             this.openPurxiyHudEditor();
             break;
          case "styleOpt":
-            ClientSettings.setRshiftMenuStyle((String)var10.target());
+            String picked = (String)var10.target();
+            ClientSettings.setRshiftMenuStyle(picked);
             UiSounds.click();
+            if (ClientSettings.isCorzMenuStyle(picked)) {
+               this.pane.commit();
+               Minecraft.getInstance().setScreenAndShow(new CorzMenuScreen(this.parent, false));
+               return true;
+            }
             break;
          case "sizeMinus":
             ClientSettings.setRshiftMenuSize(ClientSettings.rshiftMenuSize() - 0.05F);
