@@ -30,6 +30,7 @@ import dev.octoclient.module.hud.PerformanceOverlay;
 import dev.octoclient.module.integration.MeteorLifecycle;
 import dev.octoclient.module.port.PurxiyModules;
 import dev.octoclient.module.render.CustomHitboxes;
+import dev.octoclient.module.render.TotemPopCharm;
 import dev.octoclient.module.render.MotionBlur;
 import dev.octoclient.module.secret.SecretTabUnlock;
 import dev.octoclient.module.settings.ClientSettings;
@@ -161,6 +162,9 @@ public class OctoClient implements ClientModInitializer {
       PurxiyModules.install(ModuleManager.get());
       if (ModuleManager.get().byName("Custom Hitboxes").isEmpty()) {
          ModuleManager.get().register(new CustomHitboxes());
+      }
+      if (ModuleManager.get().byName("Totem Pop Charm").isEmpty()) {
+         ModuleManager.get().register(new TotemPopCharm());
       }
       hideBundledModsInModMenu();
       ConfigManager.load();
