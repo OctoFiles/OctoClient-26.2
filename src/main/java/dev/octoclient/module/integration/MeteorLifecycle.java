@@ -36,6 +36,7 @@ public final class MeteorLifecycle {
    private static boolean hudSuppressed;
    private static boolean errorLogged;
    private static boolean closing;
+   private static boolean closedSaved;
    private static int adapterCount;
 
    private MeteorLifecycle() {
@@ -93,6 +94,7 @@ public final class MeteorLifecycle {
 
       if (secretTabOpen) {
          closing = false;
+         closedSaved = false;
          if (!loaded) {
             load();
          }
@@ -102,7 +104,7 @@ public final class MeteorLifecycle {
          }
       } else {
          closing = false;
-         if (loaded) {
+         if (loaded && !closedSaved) {
             unload();
          }
       }
@@ -222,6 +224,7 @@ public final class MeteorLifecycle {
          int total = meteor == null ? 0 : meteor.getAll().size();
          int active = meteor == null ? 0 : meteor.getActive().size();
          loaded = true;
+         closedSaved = false;
          System.out
             .println(
                "[OctoClient] Meteor loaded: "
@@ -248,17 +251,13 @@ public final class MeteorLifecycle {
          suppressHud();
          Systems.save();
          snapshotConfigs();
-         if (meteor != null) {
-            meteor.disableAll();
-         }
-
-         loaded = false;
+         closedSaved = true;
          hideMeteorTitleCredits();
          ConfigManager.save();
          savePurxiyConfig();
          System.out
             .println(
-               "[OctoClient] Meteor unloaded: ??? tab closed, " + active + " active modules stopped (state kept for the next open)"
+               "[OctoClient] Meteor configs saved: ??? tab closed, " + active + " active modules keep running"
             );
       } catch (Throwable var4) {
          logError("Meteor unload failed", var4);
