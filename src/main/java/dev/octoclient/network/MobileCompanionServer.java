@@ -81,6 +81,8 @@ public final class MobileCompanionServer {
    private static volatile DatagramSocket discoverySocket;
    private static HttpServer server;
    private static int refreshTicks;
+   private static boolean stateDirty = true;
+   private static long lastSignature;
 
    private MobileCompanionServer() {
    }
@@ -196,10 +198,37 @@ public final class MobileCompanionServer {
          return;
       }
 
-      if (++refreshTicks >= 2) {
+      if (++refreshTicks >= 100) {
          refreshTicks = 0;
-         refresh();
+         stateDirty = true;
       }
+
+      if (stateDirty) {
+         long signature = stateSignature();
+         if (signature != lastSignature) {
+            lastSignature = signature;
+            stateDirty = false;
+            refresh();
+         }
+      }
+   }
+
+   /** Cheap change check without allocation: only rebuild the phone state when a cosmetic or the IGN changed. */
+   private static long stateSignature() {
+      long hash = 1469598103934665603L;
+      int index = 0;
+
+      for (Module module : ModuleManager.get().getModules()) {
+         if (module instanceof CosmeticPart) {
+            index++;
+            if (module.isEnabled()) {
+               hash ^= (long)index * 1099511628211L;
+            }
+         }
+      }
+
+      hash = hash * 31L + targetIgn.hashCode() + (restartRequired ? 1L : 0L);
+      return hash;
    }
 
    private static void refresh() {
