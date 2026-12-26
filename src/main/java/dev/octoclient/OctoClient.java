@@ -29,6 +29,7 @@ import dev.octoclient.module.hud.HudModule;
 import dev.octoclient.module.hud.PerformanceOverlay;
 import dev.octoclient.module.integration.MeteorLifecycle;
 import dev.octoclient.module.port.PurxiyModules;
+import dev.octoclient.module.render.CustomHitboxes;
 import dev.octoclient.module.render.MotionBlur;
 import dev.octoclient.module.secret.SecretTabUnlock;
 import dev.octoclient.module.settings.ClientSettings;
@@ -158,6 +159,9 @@ public class OctoClient implements ClientModInitializer {
       ModuleManager.get();
       boolean freshInstall = !java.nio.file.Files.exists(ConfigManager.MAIN_CONFIG);
       PurxiyModules.install(ModuleManager.get());
+      if (ModuleManager.get().byName("Custom Hitboxes").isEmpty()) {
+         ModuleManager.get().register(new CustomHitboxes());
+      }
       hideBundledModsInModMenu();
       ConfigManager.load();
 

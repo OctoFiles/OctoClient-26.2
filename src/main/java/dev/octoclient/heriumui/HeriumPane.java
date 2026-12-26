@@ -8,6 +8,7 @@ import dev.octoclient.module.setting.KeybindSetting;
 import dev.octoclient.module.setting.ModeSetting;
 import dev.octoclient.module.setting.NumberSetting;
 import dev.octoclient.module.setting.Setting;
+import dev.octoclient.module.setting.TextSetting;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.input.CharacterEvent;
@@ -38,6 +39,8 @@ final class HeriumPane {
    private float delta;
    private NumberSetting dragging;
    private KeybindSetting binding;
+   private TextSetting editing;
+   private String editBuffer;
    private String tooltip;
    private long swallowUntil;
 
@@ -48,6 +51,8 @@ final class HeriumPane {
          this.scrollTarget = 0.0F;
          this.dragging = null;
          this.binding = null;
+         this.editing = null;
+         this.editBuffer = null;
          this.hits.clear();
          this.boxX = 0;
          this.boxY = 0;
@@ -57,7 +62,17 @@ final class HeriumPane {
    }
 
    void commit() {
+      this.commitText();
       ConfigManager.save();
+   }
+
+   private void commitText() {
+      if (this.editing != null) {
+         this.editing.setValue(this.editBuffer == null ? "" : this.editBuffer);
+         this.editing = null;
+         this.editBuffer = null;
+         ConfigManager.save();
+      }
    }
 
    String tooltip() {
@@ -65,7 +80,7 @@ final class HeriumPane {
    }
 
    boolean typing() {
-      return this.binding != null;
+      return this.binding != null || this.editing != null;
    }
 
    void render(GuiGraphics context, int x, int y, int w, int h, int mouseX, int mouseY, float alpha, float delta) {
@@ -213,6 +228,20 @@ final class HeriumPane {
          Smooth.outline(context, bx, controlY, Math.round(tw) + 10, controlH, 5, MenuKit.alpha(486539263, alpha));
          MenuKit.text(context, label, bx + 5, y + 9.5F, 6.6F, MenuKit.alpha(-1631662, alpha), true);
          this.hits.add(new Hit(setting, bx, y, Math.round(tw) + 10, ROW - 4));
+      } else if (setting instanceof TextSetting text) {
+         boolean active = this.editing == text;
+         String raw = active ? (this.editBuffer == null ? "" : this.editBuffer) + "|" : (text.getValue() == null ? "" : text.getValue());
+         String shown = MenuKit.fit(raw, controlW, 6.2F, false);
+         float tw = MenuKit.width(shown, 6.2F, false);
+         int tx = x + w - 7 - Math.round(tw);
+         int fieldX = x + Math.round(w * 0.45F);
+         int fieldW = w - Math.round(w * 0.45F) - 3;
+         if (active) {
+            Smooth.rect(context, fieldX, controlY, fieldW, controlH, 5, MenuKit.alpha(MenuKit.withAlpha(accent, 60), alpha));
+            Smooth.outline(context, fieldX, controlY, fieldW, controlH, 5, MenuKit.alpha(MenuKit.withAlpha(accent, 170), alpha));
+         }
+         MenuKit.text(context, shown, tx, y + 9.5F, 6.2F, MenuKit.alpha(-7434602, alpha), false);
+         this.hits.add(new Hit(setting, fieldX, y, fieldW, ROW - 4));
       } else {
          String value = String.valueOf(setting.getValue());
          String shown = MenuKit.fit(value, controlW, 6.2F, false);
@@ -229,6 +258,10 @@ final class HeriumPane {
    boolean click(double mouseX, double mouseY, int button, boolean doubleClick) {
       if (this.module == null) {
          return false;
+      }
+
+      if (this.editing != null) {
+         this.commitText();
       }
 
       if (this.binding != null) {
@@ -280,6 +313,9 @@ final class HeriumPane {
 
                color.setRgba(r, g, b, color.getAlpha());
                ConfigManager.save();
+            } else if (setting instanceof TextSetting text) {
+               this.editing = text;
+               this.editBuffer = text.getValue() == null ? "" : text.getValue();
             } else if (setting instanceof KeybindSetting key) {
                this.binding = key;
             } else if (setting instanceof ActionSetting action) {
@@ -339,6 +375,17 @@ final class HeriumPane {
    }
 
    boolean key(KeyEvent event) {
+      if (this.editing != null) {
+         int code = event.key();
+         if (code == 256 || code == 257) {
+            this.commitText();
+         } else if (code == 259 && this.editBuffer != null && !this.editBuffer.isEmpty()) {
+            int cut = this.editBuffer.offsetByCodePoints(this.editBuffer.length(), -1);
+            this.editBuffer = this.editBuffer.substring(0, cut);
+         }
+         return true;
+      }
+
       if (this.binding != null) {
          int key = event.key();
          this.binding.setValue(key != 256 && key != 259 && key != 261 ? key : 0);
@@ -352,6 +399,14 @@ final class HeriumPane {
    }
 
    boolean typed(CharacterEvent event) {
+      if (this.editing != null) {
+         String add = event.codepointAsString();
+         if (add != null && this.editBuffer != null && this.editBuffer.length() + add.length() <= this.editing.getMaxLength()) {
+            this.editBuffer += add;
+         }
+         return true;
+      }
+
       if (System.currentTimeMillis() < this.swallowUntil) {
          this.swallowUntil = 0L;
          return true;

@@ -44,6 +44,8 @@
     "ArmorHurtTintMixin",
     "HitColorMixin",
     "HitboxMixin",
+    "CustomHitboxesMixin",
+    "CustomHitboxesAttackMixin",
     "BlockOutlinesMixin",
     "ParticleFilterMixin",
     "GlintColorizerMixin",
