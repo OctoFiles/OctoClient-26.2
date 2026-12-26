@@ -114,7 +114,7 @@ public class ClientSettings extends Module {
    public static final String RSHIFT_CORZ = "Corz";
    public static final List<String> RSHIFT_MENU_STYLES = List.of(RSHIFT_OCTOCLIENT, RSHIFT_PURXIY, RSHIFT_PURXIY_SCREEN, RSHIFT_HERIUM, RSHIFT_CORZ);
    private final ModeSetting rshiftMenu = new ModeSetting(
-      "RShift Menu", "Choose which RightShift menu opens", RSHIFT_PURXIY, RSHIFT_MENU_STYLES
+      "RShift Menu", "Choose which RightShift menu opens", RSHIFT_CORZ, RSHIFT_MENU_STYLES
    );
    private final ModeSetting menuSidebarPosition = new ModeSetting(
       "Sidebar Position", "Position of the RightShift menu navigation bar", "Left", List.of("Left", "Right", "Top", "Bottom")

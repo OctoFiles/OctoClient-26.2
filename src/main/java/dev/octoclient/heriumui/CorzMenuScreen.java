@@ -12,6 +12,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -305,6 +309,16 @@ public final class CorzMenuScreen extends Screen {
       return null;
    }
 
+   private long lastDebugLog;
+
+   private static void dbg(String msg) {
+      try {
+         Path dir = FabricLoader.getInstance().getConfigDir();
+         Files.writeString(dir.resolve("octoclient-corz-debug.log"), msg + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+      } catch (Throwable ignored) {
+      }
+   }
+
    private static int onAccent() {
       int accent = CorzTheme.accent();
       int lum = ((accent >> 16 & 0xFF) * 3 + (accent >> 8 & 0xFF) * 6 + (accent & 0xFF)) / 10;
@@ -325,6 +339,7 @@ public final class CorzMenuScreen extends Screen {
       this.builtCategory = category;
       this.builtSearch = this.search;
       this.builtLocked = SecretTabUnlock.isUnlocked();
+      dbg("rebuild cat=" + (category == null ? "null" : category.title) + " search='" + this.search + "' modules=" + this.modules.size() + " locked=" + this.builtLocked);
    }
 
    private float paneHeight(HModule module) {
@@ -578,9 +593,32 @@ public final class CorzMenuScreen extends Screen {
          this.cards.add(new CardPos(module, x, y, CARD_W, h, ea, paneH));
       }
       this.content = Math.max(0.0F, Math.max(colY0, colY1) - this.gridY - CARD_GAP);
+      if (!Float.isFinite(this.content)) {
+         this.content = 0.0F;
+         for (CardPos cp : this.cards) {
+            dbg("bad card height " + cp.module.name + " h=" + cp.h + " expand=" + cp.expand + " paneH=" + cp.paneH + " y=" + cp.y);
+            break;
+         }
+      }
       this.maxScroll = Math.max(0.0F, this.content - this.gridH);
+      if (!Float.isFinite(this.maxScroll)) {
+         this.maxScroll = 0.0F;
+      }
+      if (!Float.isFinite(this.scrollTarget)) {
+         this.scrollTarget = 0.0F;
+      }
       this.scrollTarget = Math.max(0.0F, Math.min(this.scrollTarget, this.maxScroll));
       this.scroll = MenuKit.approach(this.scroll, this.scrollTarget, 16.0F, this.delta);
+      if (!Float.isFinite(this.scroll)) {
+         this.scroll = this.scrollTarget;
+      }
+      if (now - this.lastDebugLog > 2000000000L) {
+         this.lastDebugLog = now;
+         dbg("frame page=" + this.page + " cat=" + (category == null ? "null" : category.title) + " modules=" + this.modules.size() + " cards=" + this.cards.size()
+            + " grid=" + this.gridX + "," + this.gridY + "," + this.gridW + "," + this.gridH + " wx=" + this.wx + "," + this.wy + " screen=" + this.width + "x" + this.height
+            + " z=" + this.z + " panelScale=" + this.panelScale + " alpha=" + this.alpha + " open=" + this.open + " scroll=" + this.scroll + " content=" + this.content
+            + " card0=" + (this.cards.isEmpty() ? "none" : this.cards.get(0).module.name + "@" + this.cards.get(0).x + "," + this.cards.get(0).y + " h=" + this.cards.get(0).h));
+      }
       if (Math.abs(this.scroll - this.scrollTarget) < 0.05F) {
          this.scroll = this.scrollTarget;
       }
@@ -591,15 +629,15 @@ public final class CorzMenuScreen extends Screen {
          if (drawY > this.gridY + this.gridH + 8.0F || drawY + card.h < this.gridY - 8.0F) {
             continue;
          }
-         long bornAt = this.born.getOrDefault(card.module.name, 0L);
-         if (bornAt > now) {
+         if (!Float.isFinite(drawY) || !Float.isFinite(card.h)) {
             continue;
          }
-         float t = bornAt == 0L ? 1.0F : cubicOut(clamp01((float)((double)(now - bornAt) / 220000000.0)));
-         if (t <= 0.002F) {
-            continue;
+         try {
+            this.drawCard(context, card, drawY, mx, my, 1.0F);
+         } catch (Throwable failure) {
+            dbg("drawCard failed for " + card.module.name + ": " + failure);
+            failure.printStackTrace();
          }
-         this.drawCard(context, card, drawY, mx, my, t);
       }
       context.disableScissor();
    }
