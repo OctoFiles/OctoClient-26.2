@@ -44,6 +44,10 @@ public final class HeriumPanelScreen extends Screen {
    private static final float TAB_EM = 7.2F;
    private static HeriumPanelScreen.Tab tab = HeriumPanelScreen.Tab.MODULES;
    private static HCategory category = HCategory.ALL;
+
+   public static boolean isSecretTabOpen() {
+      return category == HCategory.SECRET;
+   }
    private static boolean acUnlocked;
    private final List<HeriumPanelScreen.Hit> hits = new ArrayList<>();
    private final Map<HeriumPanelScreen.Key, Float> animations = new HashMap<>();

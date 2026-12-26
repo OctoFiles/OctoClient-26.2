@@ -118,6 +118,10 @@ public final class CorzMenuScreen extends Screen {
 
    private Page page = Page.MODULES;
    private static HCategory category = HCategory.ALL;
+
+   public boolean isSecretTabOpen() {
+      return this.page == Page.MODULES && category == HCategory.SECRET;
+   }
    private List<HModule> modules = new ArrayList<>();
    private HCategory builtCategory;
    private String builtSearch = "";

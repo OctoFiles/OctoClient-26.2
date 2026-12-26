@@ -82,7 +82,7 @@ public final class MeteorLifecycle {
       }
    }
 
-   public static void tick(net.minecraft.client.Minecraft client, boolean menuOpen) {
+   public static void tick(net.minecraft.client.Minecraft client, boolean secretTabOpen) {
       if (!isReady()) {
          return;
       }
@@ -91,8 +91,9 @@ public final class MeteorLifecycle {
          parkOnStartup();
       }
 
-      if (menuOpen) {
-         if (!loaded && !closing) {
+      if (secretTabOpen) {
+         closing = false;
+         if (!loaded) {
             load();
          }
 
@@ -102,7 +103,7 @@ public final class MeteorLifecycle {
       } else {
          closing = false;
          if (loaded) {
-            suppressHud();
+            unload();
          }
       }
    }
@@ -247,14 +248,17 @@ public final class MeteorLifecycle {
          suppressHud();
          Systems.save();
          snapshotConfigs();
+         if (meteor != null) {
+            meteor.disableAll();
+         }
+
+         loaded = false;
          hideMeteorTitleCredits();
          ConfigManager.save();
          savePurxiyConfig();
          System.out
             .println(
-               "[OctoClient] Meteor: configs saved (active modules kept="
-                  + active
-                  + "); OctoClient and Purxiy configs saved"
+               "[OctoClient] Meteor unloaded: ??? tab closed, " + active + " active modules stopped (state kept for the next open)"
             );
       } catch (Throwable var4) {
          logError("Meteor unload failed", var4);

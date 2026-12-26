@@ -307,9 +307,11 @@ public class OctoClient implements ClientModInitializer {
             return;
          }
 
-         MeteorLifecycle.loadForMenuOpen();
          boolean openSecret = openSecretPending;
          openSecretPending = false;
+         if (openSecret) {
+            MeteorLifecycle.loadForMenuOpen();
+         }
          String style = ClientSettings.rshiftMenuStyle();
          if (ClientSettings.isHeriumMenuStyle(style)) {
             client.setScreenAndShow(new HeriumPanelScreen(client.gui.screen(), openSecret));
@@ -350,6 +352,27 @@ public class OctoClient implements ClientModInitializer {
          || screen instanceof HeriumPanelScreen
          || screen instanceof CorzMenuScreen
          || "dev.purxiy.gui.menu.PurxiyMenuScreen".equals(screen.getClass().getName());
+   }
+
+   /** True while the ??? tab is visible (or a Meteor settings screen opened from it). */
+   public static boolean isSecretTabOpen(Screen screen) {
+      if (screen == null) {
+         return false;
+      }
+
+      if (screen instanceof HeriumPanelScreen) {
+         return HeriumPanelScreen.isSecretTabOpen();
+      }
+
+      if (screen instanceof CorzMenuScreen corz) {
+         return corz.isSecretTabOpen();
+      }
+
+      if (screen instanceof OctoMenuScreen) {
+         return dev.octoclient.menu.OctoMenuState.INSTANCE.getPage() == dev.octoclient.menu.MenuPage.Secret.INSTANCE;
+      }
+
+      return screen.getClass().getName().startsWith("meteordevelopment.meteorclient.");
    }
 
    public static boolean isRShiftContextScreen(Screen screen) {
@@ -636,7 +659,7 @@ public class OctoClient implements ClientModInitializer {
                }
 
                this.pollRShiftToggle(client);
-               MeteorLifecycle.tick(client, isRShiftContextScreen(client.gui.screen()));
+               MeteorLifecycle.tick(client, isSecretTabOpen(client.gui.screen()));
                HomeStats.onTick();
                if (++keybindReassertTicks >= 40) {
                   keybindReassertTicks = 0;
