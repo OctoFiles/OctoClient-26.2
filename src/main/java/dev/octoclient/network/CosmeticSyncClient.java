@@ -14,6 +14,7 @@ import dev.octoclient.module.cosmetics.Hat;
 import dev.octoclient.module.cosmetics.HatDesign;
 import dev.octoclient.module.cosmetics.Wings;
 import dev.octoclient.module.render.Nametags;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -112,57 +113,59 @@ public final class CosmeticSyncClient {
    }
 
    private static CosmeticLoadout buildLocalLoadout() {
-      List<Module> modules = ModuleManager.get().getModules();
-      String catalogSelection = CosmeticCatalog.encodeSelection(
-         modules.stream()
-            .filter(CatalogCosmetic.class::isInstance)
-            .map(CatalogCosmetic.class::cast)
-            .filter(Module::isEnabled)
-            .map(CatalogCosmetic::entry)
-            .toList()
-      );
-      Cape selectedCape = modules.stream().filter(Cape.class::isInstance).map(Cape.class::cast).filter(Module::isEnabled).findFirst().orElse(null);
+      ModuleManager manager = ModuleManager.get();
+      List<Module> modules = manager.getModules();
+      List<CosmeticCatalog.Entry> catalogEntries = new ArrayList<>();
+      Cape selectedCape = null;
+      Bandana selectedBandana = null;
+      Wings selectedWings = null;
+      Accessory selectedAccessory = null;
+      HatDesign selectedHatDesign = null;
+      Aura selectedAura = null;
+
+      for (Module module : modules) {
+         if (module instanceof CatalogCosmetic cosmetic) {
+            if (cosmetic.isEnabled()) {
+               catalogEntries.add(cosmetic.entry());
+            }
+         } else if (selectedCape == null && module instanceof Cape cape && cape.isEnabled()) {
+            selectedCape = cape;
+         } else if (selectedBandana == null && module instanceof Bandana bandana && bandana.isEnabled()) {
+            selectedBandana = bandana;
+         } else if (selectedWings == null && module instanceof Wings wings && wings.isEnabled()) {
+            selectedWings = wings;
+         } else if (selectedAccessory == null && module instanceof Accessory accessory && accessory.isEnabled()) {
+            selectedAccessory = accessory;
+         } else if (selectedHatDesign == null && module instanceof HatDesign design && design.isEnabled()) {
+            selectedHatDesign = design;
+         } else if (selectedAura == null && module instanceof Aura aura && aura.isEnabled()) {
+            selectedAura = aura;
+         }
+      }
+
+      String catalogSelection = CosmeticCatalog.encodeSelection(catalogEntries);
       String cape = selectedCape == null ? "" : selectedCape.fileName();
       String capeSettings = selectedCape == null ? "" : CapeSettings.from(selectedCape).encode();
-      String bandana = modules.stream()
-         .filter(Bandana.class::isInstance)
-         .map(Bandana.class::cast)
-         .filter(Module::isEnabled)
-         .map(Module::getName)
-         .findFirst()
-         .orElse("");
-      String wings = modules.stream()
-         .filter(Wings.class::isInstance)
-         .map(Wings.class::cast)
-         .filter(Module::isEnabled)
-         .map(Wings::designName)
-         .findFirst()
-         .orElse("");
-      Accessory selectedAccessory = modules.stream()
-         .filter(Accessory.class::isInstance)
-         .map(Accessory.class::cast)
-         .filter(Module::isEnabled)
-         .findFirst()
-         .orElse(null);
+      String bandana = selectedBandana == null ? "" : selectedBandana.getName();
+      String wings = selectedWings == null ? "" : selectedWings.designName();
       String accessory = selectedAccessory == null ? "" : selectedAccessory.designName();
       String minimeSkinUser = selectedAccessory == null ? "" : selectedAccessory.minecraftUser();
-      Hat hat = ModuleManager.get().byName("Hat", Hat.class).orElse(null);
-      HatDesign hatDesign = modules.stream().filter(HatDesign.class::isInstance).map(HatDesign.class::cast).filter(Module::isEnabled).findFirst().orElse(null);
-      Halo halo = ModuleManager.get().byName("Halo", Halo.class).orElse(null);
-      Aura aura = modules.stream().filter(Aura.class::isInstance).map(Aura.class::cast).filter(Module::isEnabled).findFirst().orElse(null);
+      Hat hat = manager.byName("Hat", Hat.class).orElse(null);
+      String hatDesign = selectedHatDesign == null ? "" : selectedHatDesign.designName();
+      Halo halo = manager.byName("Halo", Halo.class).orElse(null);
       return new CosmeticLoadout(
          bandana,
          wings,
-         hat != null && hat.isEnabled() || hatDesign != null,
+         hat != null && hat.isEnabled() || selectedHatDesign != null,
          hat == null ? 0 : hat.color.getValue(),
          halo != null && halo.isEnabled(),
          halo == null ? 0 : halo.color.getValue(),
-         aura != null && aura.isEnabled(),
-         aura == null ? 0 : aura.color.getValue(),
-         aura == null ? "Ring" : aura.designName(),
+         selectedAura != null,
+         selectedAura == null ? 0 : selectedAura.color.getValue(),
+         selectedAura == null ? "Ring" : selectedAura.designName(),
          cape,
          accessory,
-         hatDesign == null ? "" : hatDesign.designName(),
+         hatDesign,
          minimeSkinUser,
          catalogSelection,
          Nametags.isEnabledForSync(),

@@ -157,8 +157,15 @@ public final class CosmeticCatalog {
       return BY_KEY.get(type + ":" + id);
    }
 
+   private static final java.util.concurrent.ConcurrentHashMap<String, List<CosmeticCatalog.Entry>> SELECTION_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
    public static List<CosmeticCatalog.Entry> fromSelection(String selection) {
       if (selection != null && !selection.isEmpty()) {
+         List<CosmeticCatalog.Entry> cached = SELECTION_CACHE.get(selection);
+         if (cached != null) {
+            return cached;
+         }
+
          List<CosmeticCatalog.Entry> entries = new ArrayList<>();
          Set<String> selectedTypes = new HashSet<>();
          boolean compact = selection.charAt(0) == '~';
@@ -170,7 +177,13 @@ public final class CosmeticCatalog {
             }
          }
 
-         return List.copyOf(entries);
+         List<CosmeticCatalog.Entry> result = List.copyOf(entries);
+         if (SELECTION_CACHE.size() >= 256) {
+            SELECTION_CACHE.clear();
+         }
+
+         SELECTION_CACHE.put(selection, result);
+         return result;
       } else {
          return List.of();
       }

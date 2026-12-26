@@ -28,13 +28,8 @@ public final class CosmeticHeight {
    }
 
    public static float active(Class<? extends Module> type) {
-      for (Module module : ModuleManager.get().getModules()) {
-         if (type.isInstance(module) && module.isEnabled()) {
-            return of(module);
-         }
-      }
-
-      return 0.0F;
+      Module module = CosmeticLookup.firstEnabled(type);
+      return module == null ? 0.0F : of(module);
    }
 
    public static float of(Module module) {

@@ -16,6 +16,7 @@ import dev.octoclient.module.cosmetics.BandanaDesigns;
 import dev.octoclient.module.cosmetics.Cape;
 import dev.octoclient.module.cosmetics.CosmeticCatalog;
 import dev.octoclient.module.cosmetics.CosmeticHeight;
+import dev.octoclient.module.cosmetics.CosmeticLookup;
 import dev.octoclient.module.cosmetics.CosmeticPreviewState;
 import dev.octoclient.module.cosmetics.Halo;
 import dev.octoclient.module.cosmetics.Hat;
@@ -438,16 +439,7 @@ public final class CosmeticLayers {
             }
 
             boolean localPlayer = CosmeticLayers.isLocalPlayer(state);
-            Aura aura = localPlayer
-               ? ModuleManager.get()
-                  .getModules()
-                  .stream()
-                  .filter(Aura.class::isInstance)
-                  .map(Aura.class::cast)
-                  .filter(Module::isEnabled)
-                  .findFirst()
-                  .orElse(null)
-               : null;
+            Aura aura = localPlayer ? CosmeticLookup.firstEnabled(Aura.class) : null;
             float r = aura == null ? 1.0F : aura.width.getFloat();
             float h = aura == null ? 1.0F : aura.height.getFloat();
             int color = loadout.auraColor();
@@ -902,14 +894,7 @@ public final class CosmeticLayers {
       }
 
       private static Cape selectedLocalCape() {
-         return ModuleManager.get()
-            .getByCategory(ModuleCategory.COSMETICS)
-            .stream()
-            .filter(Cape.class::isInstance)
-            .map(Cape.class::cast)
-            .filter(Module::isEnabled)
-            .findFirst()
-            .orElse(null);
+         return CosmeticLookup.firstEnabled(Cape.class);
       }
 
       private static boolean isMoving(AvatarRenderState state) {
@@ -918,16 +903,12 @@ public final class CosmeticLayers {
 
       private static Cape selectedRemoteCape(Player player) {
          String fileName = CapeSyncClient.remoteCape(player.getUUID());
-         return fileName == null
-            ? null
-            : ModuleManager.get()
-               .getByCategory(ModuleCategory.COSMETICS)
-               .stream()
-               .filter(Cape.class::isInstance)
-               .map(Cape.class::cast)
-               .filter(cape -> cape.fileName().equals(fileName))
-               .findFirst()
-               .orElse(null);
+         if (fileName == null) {
+            return null;
+         } else {
+            Cape enabled = CosmeticLookup.firstEnabled(Cape.class);
+            return enabled != null && enabled.fileName().equals(fileName) ? enabled : null;
+         }
       }
    }
 
@@ -1103,14 +1084,7 @@ public final class CosmeticLayers {
       private static long lastNanos;
 
       private static Wings selectedWings() {
-         return ModuleManager.get()
-            .getByCategory(ModuleCategory.COSMETICS)
-            .stream()
-            .filter(Wings.class::isInstance)
-            .map(Wings.class::cast)
-            .filter(Module::isEnabled)
-            .findFirst()
-            .orElse(null);
+         return CosmeticLookup.firstEnabled(Wings.class);
       }
 
       private WingsLayer(RenderLayerParent<AvatarRenderState, PlayerModel> parent) {

@@ -2116,16 +2116,60 @@ final class CatalogCosmeticRenderer {
       boolean mirrorFrontU,
       boolean mirrorBackU
    ) {
-      Vector3f normal = normal(triangle.first(), triangle.second(), triangle.third());
-      vertex(consumer, pose, light, triangle.first(), normal, flipUVs, mirrorFrontU, color);
-      vertex(consumer, pose, light, triangle.second(), normal, flipUVs, mirrorFrontU, color);
-      vertex(consumer, pose, light, triangle.third(), normal, flipUVs, mirrorFrontU, color);
-      vertex(consumer, pose, light, triangle.third(), normal, flipUVs, mirrorFrontU, color);
-      Vector3f back = new Vector3f(-normal.x(), -normal.y(), -normal.z());
-      vertex(consumer, pose, light, triangle.first(), back, flipUVs, mirrorBackU, color);
-      vertex(consumer, pose, light, triangle.third(), back, flipUVs, mirrorBackU, color);
-      vertex(consumer, pose, light, triangle.second(), back, flipUVs, mirrorBackU, color);
-      vertex(consumer, pose, light, triangle.second(), back, flipUVs, mirrorBackU, color);
+      CatalogCosmeticRenderer.Vertex first = triangle.first();
+      CatalogCosmeticRenderer.Vertex second = triangle.second();
+      CatalogCosmeticRenderer.Vertex third = triangle.third();
+      float abx = second.x() - first.x();
+      float aby = second.y() - first.y();
+      float abz = second.z() - first.z();
+      float acx = third.x() - first.x();
+      float acy = third.y() - first.y();
+      float acz = third.z() - first.z();
+      float nx = aby * acz - abz * acy;
+      float ny = abz * acx - abx * acz;
+      float nz = abx * acy - aby * acx;
+      float lengthSquared = nx * nx + ny * ny + nz * nz;
+      if (lengthSquared < 1.0E-8F) {
+         nx = 0.0F;
+         ny = 1.0F;
+         nz = 0.0F;
+      } else {
+         float length = (float)Math.sqrt((double)lengthSquared);
+         nx /= length;
+         ny /= length;
+         nz /= length;
+      }
+
+      emitVertex(consumer, pose, light, first, nx, ny, nz, flipUVs, mirrorFrontU, color);
+      emitVertex(consumer, pose, light, second, nx, ny, nz, flipUVs, mirrorFrontU, color);
+      emitVertex(consumer, pose, light, third, nx, ny, nz, flipUVs, mirrorFrontU, color);
+      emitVertex(consumer, pose, light, third, nx, ny, nz, flipUVs, mirrorFrontU, color);
+      emitVertex(consumer, pose, light, first, -nx, -ny, -nz, flipUVs, mirrorBackU, color);
+      emitVertex(consumer, pose, light, third, -nx, -ny, -nz, flipUVs, mirrorBackU, color);
+      emitVertex(consumer, pose, light, second, -nx, -ny, -nz, flipUVs, mirrorBackU, color);
+      emitVertex(consumer, pose, light, second, -nx, -ny, -nz, flipUVs, mirrorBackU, color);
+   }
+
+   private static void emitVertex(
+      VertexConsumer consumer,
+      Pose pose,
+      int light,
+      CatalogCosmeticRenderer.Vertex vertex,
+      float nx,
+      float ny,
+      float nz,
+      boolean flipUVs,
+      boolean mirrorU,
+      int color
+   ) {
+      float u = mirrorU ? 1.0F - vertex.u() : vertex.u();
+      float v = flipUVs ? 1.0F - vertex.v() : vertex.v();
+      consumer.addVertex(pose, vertex.x(), vertex.y(), vertex.z())
+         .setColor(color >>> 16 & 0xFF, color >>> 8 & 0xFF, color & 0xFF, color >>> 24 & 0xFF)
+         .setUv(u, v)
+         .setOverlay(OverlayTexture.NO_OVERLAY)
+         .setLight(light)
+         .setNormal(pose, nx, ny, nz);
    }
 
    private static void vertex(VertexConsumer consumer, Pose pose, int light, CatalogCosmeticRenderer.Vertex vertex, Vector3f normal, boolean flipUVs) {
