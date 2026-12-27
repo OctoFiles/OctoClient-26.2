@@ -33,8 +33,11 @@ import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
@@ -73,6 +76,10 @@ final class CatalogCosmeticRenderer {
    private static final float DEMON_HELMET_LIFT = 0.25F;
    private static final float DEMON_HORNS_LIFT = 0.125F;
    private static final float EYE_LINE_Y = -0.25F;
+   private static final Map<Identifier, Float> SKIN_EYE_LINES = new java.util.concurrent.ConcurrentHashMap<>();
+   private static int debugEyeRow = -1;
+   private static float debugEyeScore = 0.0F;
+   private static String debugEyeGrid = "";
    private static final float WING_OFFSET_Z = 0.18125F;
    private static final float WING_SPREAD = -1.0F;
    private static final float CAPE_IDLE_BLEND = 0.55F;
@@ -601,11 +608,34 @@ final class CatalogCosmeticRenderer {
             pose.scale(scale, -scale, -scale);
          }
       } else if (type.equals("BACK")) {
-         float scale = Math.min(
-            0.58F * cosmeticSize / rawHeight, Math.min(0.50F * cosmeticSize / rawWidth, 0.42F * cosmeticSize / rawDepth)
-         );
-         float targetCenterY = 0.45F;
-         pose.translate(-centerX * scale, targetCenterY + centerY * scale, 0.145F + bounds.maxZ() * scale);
+         float bagFrontZ = mesh.bagFrontZ();
+         float zAnchor = 0.135F;
+         float scale;
+         float targetCenterY;
+         if (isWornBackpack(entry)) {
+            // Backpacks wear the model at 1 unit = 1 pixel (1/16 block) so the straps wrap the arms.
+            scale = Math.min(
+               0.052F * cosmeticSize,
+               Math.min(0.82F * cosmeticSize / rawWidth, Math.min(1.11F * cosmeticSize / rawHeight, 0.85F * cosmeticSize / rawDepth))
+            );
+            // In the model space the body pivot is the neck (about y 1.407) and +y points up.
+            // Put the bag body (largest part) top below the neck so it sits on the upper back.
+            float bagTopY = mesh.bagTopY();
+            targetCenterY = 0.214F + (bagTopY - centerY) * scale;
+            float lowestCenterY = -0.472F + (bounds.maxY() - centerY) * scale;
+            float highestCenterY = 1.447F - (centerY - bounds.minY()) * scale;
+            targetCenterY = Math.min(highestCenterY, Math.max(lowestCenterY, targetCenterY));
+            // Anchor the bag body front (largest part), not the whole mesh, so the straps sit around the body.
+            // Move the anchor forward so the bag front sinks into the back and the strap holders touch the neck.
+            bagFrontZ = mesh.wornFrontZ();
+            zAnchor = 0.072F;
+         } else {
+            scale = Math.min(
+               0.62F * cosmeticSize / rawHeight, Math.min(0.52F * cosmeticSize / rawWidth, 0.30F * cosmeticSize / rawDepth)
+            );
+            targetCenterY = 0.45F;
+         }
+         pose.translate(-centerX * scale, targetCenterY + centerY * scale, zAnchor + bagFrontZ * scale);
          pose.scale(scale, -scale, -scale);
       } else {
          float scale = Math.min(0.95F / rawHeight, Math.min(0.38F / rawDepth, 0.16F / rawWidth));
@@ -628,6 +658,227 @@ final class CatalogCosmeticRenderer {
          }
       });
       pose.popPose();
+   }
+
+   private static boolean isWornBackpack(CosmeticCatalog.Entry entry) {
+      List<String> paths = entry.modelPaths();
+      if (paths == null) {
+         return false;
+      }
+
+      for (String path : paths) {
+         if (path != null) {
+            String lower = path.toLowerCase(Locale.ROOT);
+            if (lower.contains("backpack") || lower.contains("jetpack_v2")) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   private static float backStrapTopY(CatalogCosmeticRenderer.Mesh mesh) {
+      List<CatalogCosmeticRenderer.Triangle> triangles = mesh.frame(0);
+      CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
+      if (triangles == null || triangles.isEmpty()) {
+         return bounds.minY();
+      }
+
+      float depth = Math.max(1.0E-4F, bounds.maxZ() - bounds.minZ());
+      float frontLimit = bounds.maxZ() - 0.12F * depth;
+      float top = Float.MAX_VALUE;
+      boolean found = false;
+
+      for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+         if (triangleCenterZ(triangle) > frontLimit) {
+            top = Math.min(top, Math.min(triangle.first().y(), Math.min(triangle.second().y(), triangle.third().y())));
+            found = true;
+         }
+      }
+
+      return found ? top : bounds.minY();
+   }
+
+   private static float backWornTopY(CatalogCosmeticRenderer.Mesh mesh) {
+      List<CatalogCosmeticRenderer.Triangle> triangles = mesh.frame(0);
+      if (triangles == null || triangles.isEmpty()) {
+         return mesh.bounds().maxY();
+      }
+
+      int count = triangles.size();
+      int[] parent = new int[count];
+      float[] areas = new float[count];
+      float[] topY = new float[count];
+      Map<String, Integer> firstByVertex = new HashMap<>();
+
+      for (int i = 0; i < count; i++) {
+         parent[i] = i;
+         CatalogCosmeticRenderer.Triangle triangle = triangles.get(i);
+         areas[i] = triangleArea(triangle);
+         topY[i] = Math.max(triangle.first().y(), Math.max(triangle.second().y(), triangle.third().y()));
+         linkVertex(parent, firstByVertex, i, triangle.first());
+         linkVertex(parent, firstByVertex, i, triangle.second());
+         linkVertex(parent, firstByVertex, i, triangle.third());
+      }
+
+      Map<Integer, float[]> components = new HashMap<>();
+
+      for (int i = 0; i < count; i++) {
+         float[] component = components.computeIfAbsent(findRoot(parent, i), ignored -> new float[2]);
+         component[0] += areas[i];
+         component[1] = Math.max(component[1], topY[i]);
+      }
+
+      float bestArea = -1.0F;
+      float bestY = mesh.bounds().maxY();
+
+      for (float[] component : components.values()) {
+         if (component[0] > bestArea) {
+            bestArea = component[0];
+            bestY = component[1];
+         }
+      }
+
+      return bestY;
+   }
+
+   private static float backWornFrontZ(CatalogCosmeticRenderer.Mesh mesh) {
+      List<CatalogCosmeticRenderer.Triangle> triangles = mesh.frame(0);
+      if (triangles == null || triangles.isEmpty()) {
+         return mesh.bounds().maxZ();
+      }
+
+      int count = triangles.size();
+      int[] parent = new int[count];
+      float[] areas = new float[count];
+      float[] frontZ = new float[count];
+      Map<String, Integer> firstByVertex = new HashMap<>();
+
+      for (int i = 0; i < count; i++) {
+         parent[i] = i;
+         CatalogCosmeticRenderer.Triangle triangle = triangles.get(i);
+         areas[i] = triangleArea(triangle);
+         frontZ[i] = Math.max(triangle.first().z(), Math.max(triangle.second().z(), triangle.third().z()));
+         linkVertex(parent, firstByVertex, i, triangle.first());
+         linkVertex(parent, firstByVertex, i, triangle.second());
+         linkVertex(parent, firstByVertex, i, triangle.third());
+      }
+
+      Map<Integer, float[]> components = new HashMap<>();
+
+      for (int i = 0; i < count; i++) {
+         float[] component = components.computeIfAbsent(findRoot(parent, i), ignored -> new float[2]);
+         component[0] += areas[i];
+         component[1] = Math.max(component[1], frontZ[i]);
+      }
+
+      float bestArea = -1.0F;
+      float bestZ = mesh.bounds().maxZ();
+
+      for (float[] component : components.values()) {
+         if (component[0] > bestArea) {
+            bestArea = component[0];
+            bestZ = component[1];
+         }
+      }
+
+      return bestZ;
+   }
+
+   private static void linkVertex(int[] parent, Map<String, Integer> firstByVertex, int triangle, CatalogCosmeticRenderer.Vertex vertex) {
+      String key = vertex.x() + "," + vertex.y() + "," + vertex.z();
+      Integer other = firstByVertex.putIfAbsent(key, triangle);
+      if (other != null) {
+         union(parent, triangle, other);
+      }
+   }
+
+   private static int findRoot(int[] parent, int index) {
+      int root = index;
+      while (parent[root] != root) {
+         root = parent[root];
+      }
+
+      while (parent[index] != root) {
+         int next = parent[index];
+         parent[index] = root;
+         index = next;
+      }
+
+      return root;
+   }
+
+   private static void union(int[] parent, int a, int b) {
+      int rootA = findRoot(parent, a);
+      int rootB = findRoot(parent, b);
+      if (rootA != rootB) {
+         parent[rootB] = rootA;
+      }
+   }
+
+   private static float backBagFrontZ(CatalogCosmeticRenderer.Mesh mesh) {
+      List<CatalogCosmeticRenderer.Triangle> triangles = mesh.frame(0);
+      if (triangles == null || triangles.isEmpty()) {
+         return mesh.bounds().maxZ();
+      }
+
+      float total = 0.0F;
+      float lo = Float.MAX_VALUE;
+      float hi = -Float.MAX_VALUE;
+
+      for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+         float area = triangleArea(triangle);
+         if (area > 0.0F) {
+            total += area;
+            float z = triangleCenterZ(triangle);
+            lo = Math.min(lo, z);
+            hi = Math.max(hi, z);
+         }
+      }
+
+      if (!(total > 0.0F)) {
+         return mesh.bounds().maxZ();
+      }
+
+      for (int i = 0; i < 24; i++) {
+         float mid = (lo + hi) * 0.5F;
+         float area = 0.0F;
+
+         for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
+            if (triangleCenterZ(triangle) >= mid) {
+               area += triangleArea(triangle);
+            }
+         }
+
+         if (area >= total * 0.30F) {
+            lo = mid;
+         } else {
+            hi = mid;
+         }
+      }
+
+      return lo;
+   }
+
+   private static float triangleCenterZ(CatalogCosmeticRenderer.Triangle triangle) {
+      return (triangle.first().z() + triangle.second().z() + triangle.third().z()) / 3.0F;
+   }
+
+   private static float triangleArea(CatalogCosmeticRenderer.Triangle triangle) {
+      CatalogCosmeticRenderer.Vertex a = triangle.first();
+      CatalogCosmeticRenderer.Vertex b = triangle.second();
+      CatalogCosmeticRenderer.Vertex c = triangle.third();
+      float ux = b.x() - a.x();
+      float uy = b.y() - a.y();
+      float uz = b.z() - a.z();
+      float vx = c.x() - a.x();
+      float vy = c.y() - a.y();
+      float vz = c.z() - a.z();
+      float nx = uy * vz - uz * vy;
+      float ny = uz * vx - ux * vz;
+      float nz = ux * vy - uy * vx;
+      return (float)Math.sqrt((double)(nx * nx + ny * ny + nz * nz)) * 0.5F;
    }
 
    private static void renderFloatingHalo(
@@ -724,7 +975,7 @@ final class CatalogCosmeticRenderer {
       if (entry.type().equals("EYES") || isGlasses(entry.name())) {
          CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
          float modelCenterY = (bounds.minY() + bounds.maxY()) * 0.5F * scale;
-         liftY = EYE_LINE_Y + modelCenterY - entry.translationY();
+         liftY = skinEyeLine(state) + modelCenterY - entry.translationY();
       }
 
       float anchorY = 0.0F;
@@ -773,6 +1024,135 @@ final class CatalogCosmeticRenderer {
          float z = position.z + (float)Math.cos((double)(time * 0.9F + position.y * 0.35F)) * 0.025F * fall;
          return new CatalogCosmeticRenderer.Vertex(new Vector3f(x, position.y, z), vertex.u(), vertex.v());
       }
+   }
+
+   private static float skinEyeLine(AvatarRenderState state) {
+      if (state == null || state.skin == null || state.skin.body() == null) {
+         return EYE_LINE_Y;
+      }
+
+      Identifier id = state.skin.body().texturePath();
+      if (id == null) {
+         return EYE_LINE_Y;
+      }
+
+      Float cached = SKIN_EYE_LINES.get(id);
+      if (cached != null) {
+         return cached;
+      }
+
+      String textureName = "none";
+      int imageWidth = -1;
+      int imageHeight = -1;
+
+      try {
+         AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(id);
+         if (texture != null) {
+            textureName = texture.getClass().getSimpleName();
+         }
+
+         if (texture instanceof DynamicTexture dynamic) {
+            NativeImage pixels = dynamic.getPixels();
+            if (pixels != null) {
+               imageWidth = pixels.getWidth();
+               imageHeight = pixels.getHeight();
+               debugEyeRow = -1;
+               debugEyeScore = 0.0F;
+               debugEyeGrid = "";
+               Float detected = detectEyeLine(pixels);
+               float value = detected == null ? EYE_LINE_Y : detected;
+               System.out
+                  .println(
+                     "[OctoClient] Brillen-Augenlinie: skin="
+                        + id
+                        + " tex="
+                        + textureName
+                        + " img="
+                        + imageWidth
+                        + "x"
+                        + imageHeight
+                        + " row="
+                        + debugEyeRow
+                        + " score="
+                        + debugEyeScore
+                        + " grid="
+                        + debugEyeGrid
+                        + " y="
+                        + value
+                  );
+               SKIN_EYE_LINES.put(id, value);
+               return value;
+            }
+         }
+
+         System.out.println("[OctoClient] Brillen-Augenlinie: skin=" + id + " tex=" + textureName + " keine Pixel, alte Hoehe");
+      } catch (RuntimeException var9) {
+         System.out.println("[OctoClient] Brillen-Augenlinie: skin=" + id + " tex=" + textureName + " Fehler " + var9);
+      }
+
+      return EYE_LINE_Y;
+   }
+
+   private static Float detectEyeLine(NativeImage pixels) {
+      int width = pixels.getWidth();
+      int height = pixels.getHeight();
+      if (width < 64 || width != height || width % 64 != 0) {
+         return null;
+      }
+
+      int cell = width / 64;
+      float[][] lum = new float[8][8];
+
+      for (int row = 0; row < 8; row++) {
+         for (int col = 0; col < 8; col++) {
+            int color = pixels.getPixel((8 + col) * cell + cell / 2, (8 + row) * cell + cell / 2);
+            lum[row][col] = 0.299F * ARGB.red(color) + 0.587F * ARGB.green(color) + 0.114F * ARGB.blue(color);
+         }
+      }
+
+      StringBuilder grid = new StringBuilder();
+
+      for (int row = 0; row < 8; row++) {
+         for (int col = 0; col < 8; col++) {
+            grid.append((int)lum[row][col]).append(col == 7 ? "|" : ",");
+         }
+      }
+
+      debugEyeGrid = grid.toString();
+
+      float bestScore = 0.0F;
+      int bestRow = -1;
+
+      for (int row = 2; row <= 6; row++) {
+         float darkest = Float.MAX_VALUE;
+         float rowMean = 0.0F;
+         float aboveMean = 0.0F;
+         float belowMean = 0.0F;
+
+         for (int col = 0; col < 8; col++) {
+            darkest = Math.min(darkest, lum[row][col]);
+            rowMean += lum[row][col];
+            aboveMean += lum[row - 1][col];
+            belowMean += lum[row + 1][col];
+         }
+
+         if (darkest > 95.0F) {
+            continue;
+         }
+
+         rowMean *= 0.125F;
+         aboveMean *= 0.125F;
+         belowMean *= 0.125F;
+         float score = (aboveMean + belowMean) * 0.5F - darkest + row * 3.0F;
+         if (score > bestScore) {
+            bestScore = score;
+            bestRow = row;
+         }
+      }
+
+      debugEyeRow = bestRow;
+      debugEyeScore = bestScore;
+      return bestRow >= 0 && bestScore >= 35.0F ? (float)(bestRow - 7.5) * 0.0625F : null;
    }
 
    private static boolean isGlasses(String name) {
@@ -2306,6 +2686,10 @@ final class CatalogCosmeticRenderer {
       private final CatalogCosmeticRenderer.Bounds bounds;
       private final CatalogCosmeticRenderer.CapePivot capePivot;
       private final Map<Integer, List<CatalogCosmeticRenderer.Triangle>> frameCache = new HashMap<>();
+      private float bagFrontZ = Float.NaN;
+      private float wornFrontZ = Float.NaN;
+      private float strapTopY = Float.NaN;
+      private float bagTopY = Float.NaN;
 
       private Mesh(
          List<CatalogCosmeticRenderer.Md5Model> md5Models,
@@ -2339,6 +2723,38 @@ final class CatalogCosmeticRenderer {
 
       private CatalogCosmeticRenderer.CapePivot capePivot() {
          return this.capePivot;
+      }
+
+      private float bagFrontZ() {
+         if (Float.isNaN(this.bagFrontZ)) {
+            this.bagFrontZ = CatalogCosmeticRenderer.backBagFrontZ(this);
+         }
+
+         return this.bagFrontZ;
+      }
+
+      private float wornFrontZ() {
+         if (Float.isNaN(this.wornFrontZ)) {
+            this.wornFrontZ = CatalogCosmeticRenderer.backWornFrontZ(this);
+         }
+
+         return this.wornFrontZ;
+      }
+
+      private float strapTopY() {
+         if (Float.isNaN(this.strapTopY)) {
+            this.strapTopY = CatalogCosmeticRenderer.backStrapTopY(this);
+         }
+
+         return this.strapTopY;
+      }
+
+      private float bagTopY() {
+         if (Float.isNaN(this.bagTopY)) {
+            this.bagTopY = CatalogCosmeticRenderer.backWornTopY(this);
+         }
+
+         return this.bagTopY;
       }
 
       private CatalogCosmeticRenderer.Md5Animation animation() {

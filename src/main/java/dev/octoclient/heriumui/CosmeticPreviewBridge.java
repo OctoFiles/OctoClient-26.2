@@ -4,6 +4,8 @@ import dev.octoclient.config.ExternalCosmetics;
 import dev.octoclient.module.cosmetics.CosmeticCatalog;
 import dev.octoclient.render.CatalogPreviewRenderer;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +15,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class CosmeticPreviewBridge {
    private static final Map<String, byte[]> CACHE = new ConcurrentHashMap<>();
    private static final Set<String> FAILED = ConcurrentHashMap.newKeySet();
+   private static volatile Object indexedFrom;
+   private static volatile Map<String, HModule> byLowerName = Map.of();
+   private static volatile Map<String, HModule> byNormalizedName = Map.of();
 
    private CosmeticPreviewBridge() {
    }
@@ -87,20 +92,58 @@ public final class CosmeticPreviewBridge {
       }
    }
 
-   private static HModule find(String moduleName) {
-      HModule loose = null;
-      for (HModule module : HeriumModules.all()) {
-         if (module.name.equalsIgnoreCase(moduleName)) {
-            return module;
-         }
-         if (loose == null && normalize(module.name).equals(normalize(moduleName))) {
-            loose = module;
-         }
+   private static void ensureIndex() {
+      List<HModule> all = HeriumModules.all();
+      if (all == indexedFrom) {
+         return;
       }
-      return loose;
+
+      synchronized (CosmeticPreviewBridge.class) {
+         if (all == indexedFrom) {
+            return;
+         }
+
+         Map<String, HModule> exact = new HashMap<>(all.size() * 2);
+         Map<String, HModule> loose = new HashMap<>(all.size() * 2);
+         for (HModule module : all) {
+            if (module.name == null) {
+               continue;
+            }
+
+            exact.putIfAbsent(module.name.toLowerCase(Locale.ROOT), module);
+            loose.putIfAbsent(normalize(module.name), module);
+         }
+
+         byLowerName = exact;
+         byNormalizedName = loose;
+         indexedFrom = all;
+      }
+   }
+
+   private static HModule find(String moduleName) {
+      ensureIndex();
+      HModule exact = byLowerName.get(moduleName.toLowerCase(Locale.ROOT));
+      if (exact != null) {
+         return exact;
+      }
+
+      String key = normalize(moduleName);
+      return key.isEmpty() ? null : byNormalizedName.get(key);
    }
 
    private static String normalize(String value) {
-      return value == null ? "" : value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+      if (value == null) {
+         return "";
+      }
+
+      StringBuilder out = new StringBuilder(value.length());
+      for (int i = 0; i < value.length(); i++) {
+         char c = Character.toLowerCase(value.charAt(i));
+         if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
+            out.append(c);
+         }
+      }
+
+      return out.toString();
    }
 }
