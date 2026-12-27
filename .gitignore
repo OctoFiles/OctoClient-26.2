@@ -14,7 +14,9 @@ legacy-1.8.9/
 forge-1.8.9/
 noriskclient-launcher-3/
 versions/
-libs/
+libs/*
+!libs/natural-motionblur-1.4.5+mc26.2.jar
+!libs/natural-motionblur-1.4.5+mc26.3.jar
 net/
 .idea/
 *.iml
