@@ -17,6 +17,7 @@ import com.google.gson.JsonParser;
 import dev.octoclient.integration.oneconfig.OctoOneConfigUi;
 import dev.octoclient.heriumui.CorzMenuScreen;
 import dev.octoclient.heriumui.HeriumPanelScreen;
+import dev.octoclient.heriumui.RShiftSetupScreen;
 import dev.octoclient.menu.OctoMenuScreen;
 import dev.octoclient.menu.OctoMenuState;
 import dev.octoclient.menu.PurxiyBridge;
@@ -78,7 +79,7 @@ import org.polyfrost.oneconfig.api.ui.v1.page.OneConfigPages;
 public class OctoClient implements ClientModInitializer {
    public static final String MOD_ID = "octoclient";
    public static final Category KEYS = Category.register(Identifier.fromNamespaceAndPath("octoclient", "main"));
-   public static final String VERSION = "1.0.24";
+   public static final String VERSION = "1.0.25";
    private KeyMapping cosmeticsKey;
    private KeyMapping hudEditorKey;
    private KeyMapping freeLookResetKey;
@@ -97,6 +98,7 @@ public class OctoClient implements ClientModInitializer {
    private static final boolean RSHIFT_AT_WORLD = Boolean.getBoolean("octoclient.rshiftAtWorld");
    private static boolean openSecretPending;
    private static String startupMenuStyle;
+   private static boolean setupChecked;
    private static final boolean PING_TEST = Boolean.getBoolean("octoclient.pingTest");
    private static final String PERF_RUN = System.getProperty("octoclient.perfRun");
    private static final String[] PERF_RUNS = PERF_RUN != null && !PERF_RUN.isBlank() ? PERF_RUN.split(";") : new String[0];
@@ -233,7 +235,7 @@ public class OctoClient implements ClientModInitializer {
       PerfCommands.register();
       ModuleManager.get().byName("Chat Suffix", ChatSuffix.class).ifPresent(ChatSuffix::init);
       ModuleManager.get().byName("Auto GG", AutoGG.class).ifPresent(AutoGG::init);
-      System.out.println("[OctoClient] v1.0.24 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
+      System.out.println("[OctoClient] v1.0.25 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
       if (DEV_CLICK != null) {
          System.out.println("[OctoClient] dev click configured: " + DEV_CLICK);
       }
@@ -419,6 +421,22 @@ public class OctoClient implements ClientModInitializer {
       }
 
       MeteorLifecycle.saveAndUnload();
+   }
+
+   private void pollSetupScreen(Minecraft client) {
+      if (setupChecked || !client.isGameLoadFinished() || client.gui.overlay() != null) {
+         return;
+      }
+
+      Screen screen = client.gui.screen();
+      if (!(screen instanceof TitleScreen)) {
+         return;
+      }
+
+      setupChecked = true;
+      if (!RShiftSetupScreen.isDone()) {
+         client.setScreenAndShow(new RShiftSetupScreen(screen));
+      }
    }
 
    private void pollRShiftToggle(Minecraft client) {
@@ -675,6 +693,7 @@ public class OctoClient implements ClientModInitializer {
                   }
                }
 
+               this.pollSetupScreen(client);
                this.pollRShiftToggle(client);
                MeteorLifecycle.tick(client, isSecretTabOpen(client.gui.screen()));
                HomeStats.onTick();
