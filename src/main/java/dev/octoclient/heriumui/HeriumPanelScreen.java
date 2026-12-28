@@ -869,7 +869,7 @@ public final class HeriumPanelScreen extends Screen {
       }
 
       int iconColor = MenuKit.lerp(MenuKit.lerp(-9342598, -723723, Math.max(var9, var8)), var13, var9);
-      Icons.draw(var1, MenuKit.moduleIcon(var2), Math.round(var3 + 8.0F), var11 + 8, 10, this.c(iconColor));
+      HeriumItemIcons.draw(var1, var2, Math.round(var3 + 8.0F), var11 + 8, 10);
       String var22 = Theme.label(var2.name);
       float var23 = Math.max(30.0F, var15 - var3 - 26.0F);
       String var19 = fit(var22, "geist-semibold.ttf", var23, 7.6F);
