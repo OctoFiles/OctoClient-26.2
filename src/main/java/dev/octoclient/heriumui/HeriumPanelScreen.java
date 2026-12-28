@@ -589,7 +589,7 @@ public final class HeriumPanelScreen extends Screen {
          }
 
          int var23 = MenuKit.lerp(-6184534, -723723, Math.max(var17, var16 * 0.7F));
-         HeriumItemIcons.draw(var1, var10, Math.round(var11 + 6.0F), Math.round(var6 + 1.0F), 16);
+         HeriumItemIcons.draw(var1, var10, Math.round(var11 + 7.0F), Math.round(var6 + 3.0F), 12);
          String var24 = var10 == null ? "AC Off" : var10.title;
          float catNameW = Math.max(20.0F, var12 - 24.5F - 26.0F);
          this.text(var1, fit(var24, "geist-semibold.ttf", catNameW, 10.5F), "geist-semibold.ttf", var11 + 24.5F, var6 + 13.0F, 10.5F, var23);
