@@ -160,10 +160,12 @@ public final class MeteorLifecycle {
             Systems.save();
             snapshotConfigs();
          } else {
-            // Keep the modules the user enabled (Meteor adapters in the ??? tab active).
+            // Snapshot keeps the enabled modules so the next menu open restores them,
+            // but stop them now: nothing from Meteor may run until the ??? tab opens.
             suppressHud();
             Systems.save();
             snapshotConfigs();
+            disableActive(meteor);
          }
 
          hideMeteorTitleCredits();
@@ -251,13 +253,18 @@ public final class MeteorLifecycle {
          suppressHud();
          Systems.save();
          snapshotConfigs();
+         if (meteor != null) {
+            meteor.disableAll();
+         }
+
+         loaded = false;
          closedSaved = true;
          hideMeteorTitleCredits();
          ConfigManager.save();
          savePurxiyConfig();
          System.out
             .println(
-               "[OctoClient] Meteor configs saved: ??? tab closed, " + active + " active modules keep running"
+               "[OctoClient] Meteor unloaded: ??? tab closed, " + active + " active modules stopped (state kept for the next open)"
             );
       } catch (Throwable var4) {
          logError("Meteor unload failed", var4);

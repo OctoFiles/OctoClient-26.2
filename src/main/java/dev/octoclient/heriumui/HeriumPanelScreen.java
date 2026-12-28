@@ -64,6 +64,7 @@ public final class HeriumPanelScreen extends Screen {
    private float delta;
    private float open;
    private float alpha;
+   private float tabAnim = 1.0F;
    private float localAlpha = 1.0F;
    private String lastGridKey = "";
    private long gridAt = System.nanoTime();
@@ -177,7 +178,7 @@ public final class HeriumPanelScreen extends Screen {
       int baseH = Math.clamp(Math.round(this.vh * var1.panelHeight.get() / 100.0F * menuSize), Math.min(250, this.vh - 8), this.vh - 8);
       this.wh = baseH;
       this.wy = (this.vh - baseH) / 2;
-      float side = easeInOut(this.drawerAnim);
+      float side = easeOut(this.drawerAnim);
       if (this.drawerModule != null && side > 0.001F) {
          int gap = 8;
          int avail = Math.max(200, this.vw - 16);
@@ -211,6 +212,9 @@ public final class HeriumPanelScreen extends Screen {
 
    private void switchTab(HeriumPanelScreen.Tab var1) {
       tab = var1;
+      this.tabAnim = 0.0F;
+      this.settingsScroll = 0.0F;
+      this.settingsScrollTarget = 0.0F;
       this.selected = null;
       this.binding = null;
       this.scrollTarget = 0.0F;
@@ -345,6 +349,8 @@ public final class HeriumPanelScreen extends Screen {
          this.minecraft.gui.setScreen(this.parent);
       } else {
          this.alpha = 1.0F - (float)Math.pow(1.0F - this.open, 3.0);
+         this.tabAnim = MenuKit.approach(this.tabAnim, 1.0F, 16.0F, this.delta);
+         this.tabAnim = Math.max(0.0F, Math.min(1.0F, this.tabAnim));
          this.localAlpha = 1.0F;
          String contentKey = tab + "|" + category + "|" + this.search + "|" + this.cosmeticFilter;
          if (!contentKey.equals(this.lastGridKey)) {
@@ -979,8 +985,11 @@ public final class HeriumPanelScreen extends Screen {
       this.settingsView = areaBottom - areaTop;
       this.settingsScroll = MenuKit.approach(this.settingsScroll, this.settingsScrollTarget, 12.0F, this.delta);
       int accent = Theme.accent();
+      float tabIn = easeOut(this.tabAnim);
+      float prevAlpha = this.localAlpha;
+      this.localAlpha = prevAlpha * tabIn;
       var1.enableScissor(left - 4, areaTop, right + 4, areaBottom);
-      float y = areaTop + 6 - this.settingsScroll;
+      float y = areaTop + 6 - this.settingsScroll + (1.0F - tabIn) * 10.0F;
       this.text(var1, "Settings", "geist-semibold.ttf", left, y + 14.0F, 11.0F, -723723);
       this.text(var1, fit("RightShift menu, colors and client options", "geist-medium.ttf", width, 6.6F), "geist-medium.ttf", left, y + 28.0F, 6.6F, -7434602);
       var1.fill(left, Math.round(y + 38), right, Math.round(y + 39), this.c(385875967));
@@ -1101,6 +1110,7 @@ public final class HeriumPanelScreen extends Screen {
 
       y += csCardH + 8.0F;
       var1.disableScissor();
+      this.localAlpha = prevAlpha;
       this.settingsContent = y - areaTop + this.settingsScroll;
       float maxScroll = Math.max(0.0F, this.settingsContent - this.settingsView);
       this.settingsScrollTarget = Math.max(0.0F, Math.min(this.settingsScrollTarget, maxScroll));
