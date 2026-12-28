@@ -78,7 +78,7 @@ import org.polyfrost.oneconfig.api.ui.v1.page.OneConfigPages;
 public class OctoClient implements ClientModInitializer {
    public static final String MOD_ID = "octoclient";
    public static final Category KEYS = Category.register(Identifier.fromNamespaceAndPath("octoclient", "main"));
-   public static final String VERSION = "1.0.22";
+   public static final String VERSION = "1.0.23";
    private KeyMapping cosmeticsKey;
    private KeyMapping hudEditorKey;
    private KeyMapping freeLookResetKey;
@@ -96,6 +96,7 @@ public class OctoClient implements ClientModInitializer {
    private static final int MENU_TOGGLE_TICKS = Integer.getInteger("octoclient.menuToggleTicks", 0);
    private static final boolean RSHIFT_AT_WORLD = Boolean.getBoolean("octoclient.rshiftAtWorld");
    private static boolean openSecretPending;
+   private static String startupMenuStyle;
    private static final boolean PING_TEST = Boolean.getBoolean("octoclient.pingTest");
    private static final String PERF_RUN = System.getProperty("octoclient.perfRun");
    private static final String[] PERF_RUNS = PERF_RUN != null && !PERF_RUN.isBlank() ? PERF_RUN.split(";") : new String[0];
@@ -188,6 +189,8 @@ public class OctoClient implements ClientModInitializer {
       } catch (Throwable ignored) {
       }
 
+      startupMenuStyle = ClientSettings.rshiftMenuStyle();
+
       if (freshInstall) {
          int turnedOff = 0;
 
@@ -230,7 +233,7 @@ public class OctoClient implements ClientModInitializer {
       PerfCommands.register();
       ModuleManager.get().byName("Chat Suffix", ChatSuffix.class).ifPresent(ChatSuffix::init);
       ModuleManager.get().byName("Auto GG", AutoGG.class).ifPresent(AutoGG::init);
-      System.out.println("[OctoClient] v1.0.22 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
+      System.out.println("[OctoClient] v1.0.23 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
       if (DEV_CLICK != null) {
          System.out.println("[OctoClient] dev click configured: " + DEV_CLICK);
       }
@@ -658,6 +661,7 @@ public class OctoClient implements ClientModInitializer {
       ClientTickEvents.END_CLIENT_TICK
          .register(
             (EndTick)client -> {
+               PurxiyBridge.alignRShiftMenu(startupMenuStyle);
                PurxiyBridge.onTick();
                SecretTabUnlock.tick(client);
                int secretAction = SecretTabUnlock.consumeAction();

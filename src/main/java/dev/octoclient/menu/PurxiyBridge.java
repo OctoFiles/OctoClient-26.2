@@ -1,6 +1,7 @@
 package dev.octoclient.menu;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.octoclient.module.settings.ClientSettings;
 import java.lang.reflect.Method;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -26,8 +27,49 @@ public final class PurxiyBridge {
    private static boolean welcomeChecked;
    private static boolean keyTaken;
    private static boolean keyFailureLogged;
+   private static boolean rshiftAligned;
 
    private PurxiyBridge() {
+   }
+
+   /**
+    * Makes OctoClient's saved RShift menu style win on startup. The bundled Purxiy mod keeps
+    * its own copy of the style; when it is stale (default "Purxiy"), it would otherwise
+    * overwrite the style the user picked in OctoClient right after launch.
+    */
+   public static synchronized void alignRShiftMenu(String style) {
+      if (rshiftAligned) {
+         return;
+      }
+
+      rshiftAligned = true;
+      if (style == null || !resolve()) {
+         return;
+      }
+
+      try {
+         Object module = Class.forName("dev.purxiy.module.ModuleManager").getField("RSHIFT_MENU").get(null);
+         Object mode = module.getClass().getField("menu").get(module);
+         Method getter = mode.getClass().getMethod("get");
+         Object current = getter.invoke(mode);
+         if (!style.equals(ClientSettings.rshiftMenuStyle())) {
+            ClientSettings.setRshiftMenuStyle(style);
+         }
+
+         if (!style.equals(current)) {
+            for (Method candidate : mode.getClass().getMethods()) {
+               if (candidate.getName().equals("set") && candidate.getParameterCount() == 1) {
+                  candidate.invoke(mode, style);
+                  break;
+               }
+            }
+
+            Class.forName("dev.purxiy.config.ConfigManager").getMethod("save").invoke(null);
+            System.out.println("[OctoClient] RShift menu style aligned to the OctoClient setting: " + current + " -> " + style);
+         }
+      } catch (Throwable failure) {
+         System.out.println("[OctoClient] Could not align the Purxiy RShift menu setting: " + failure);
+      }
    }
 
    private static synchronized boolean resolve() {
