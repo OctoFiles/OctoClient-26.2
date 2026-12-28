@@ -11,6 +11,7 @@
     "OneConfigSidebarFooterMixin",
     "OneConfigKeybindConflictsMixin",
     "PauseScreenMixin",
+    "LanguageProbeMixin",
     "PauseScreenDisconnectAccessor",
     "ButtonPressConfirmMixin",
     "ServerListFavoritesMixin",
