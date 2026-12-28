@@ -31,7 +31,7 @@ public final class HeriumPanelScreen extends Screen {
    };
    private static final int TOP_H = 30;
    private static final int SIDE_W = 122;
-   private static final int CARD_H = 26;
+   private static final int CARD_H = 32;
    private static final int GAP = 5;
    private static final int SEARCH_W = 170;
    private static final int FOOTER_H = 16;
@@ -710,7 +710,7 @@ public final class HeriumPanelScreen extends Screen {
       int var5 = this.gridW >= 280 ? 2 : 1;
       float var6 = (float)(this.gridW - 5 * (var5 - 1)) / var5;
       int var7 = (var2.size() + var5 - 1) / var5;
-      int cardH = cosmetics ? 58 : 26;
+      int cardH = cosmetics ? 58 : CARD_H;
       int step = cardH + 5;
       this.content = var7 * step - 5;
       this.view = this.gridH;
@@ -850,44 +850,44 @@ public final class HeriumPanelScreen extends Screen {
       int var12 = Math.round(var5);
       int var13 = Theme.accent();
       if (var8 > 0.01F) {
-         Smooth.glow(var1, var10 + var12 / 2, var11 + 13, Math.round(var12 * 0.55F), this.c(MenuKit.withAlpha(16777215, Math.round(14.0F * var8))));
+         Smooth.glow(var1, var10 + var12 / 2, var11 + CARD_H / 2, Math.round(var12 * 0.55F), this.c(MenuKit.withAlpha(16777215, Math.round(14.0F * var8))));
       }
 
       if (var2.cardBackgroundEnabled()) {
-         Smooth.rect(var1, var10, var11, var12, 26, 6, this.c(MenuKit.lerp(201326591, 452984831, var8)));
+         Smooth.rect(var1, var10, var11, var12, CARD_H, 6, this.c(MenuKit.lerp(201326591, 452984831, var8)));
          if (var9 > 0.01F) {
-            Smooth.rect(var1, var10, var11, var12, 26, 6, this.c(MenuKit.withAlpha(var13, Math.round(36.0F * var9))));
+            Smooth.rect(var1, var10, var11, var12, CARD_H, 6, this.c(MenuKit.withAlpha(var13, Math.round(36.0F * var9))));
          }
       }
 
-      Smooth.outline(var1, var10, var11, var12, 26, 6, this.c(MenuKit.lerp(MenuKit.lerp(318767103, 822083583, var8), MenuKit.withAlpha(var13, 160), var9)));
+      Smooth.outline(var1, var10, var11, var12, CARD_H, 6, this.c(MenuKit.lerp(MenuKit.lerp(318767103, 822083583, var8), MenuKit.withAlpha(var13, 160), var9)));
       if (var2 == this.selected) {
-         Smooth.outline(var1, var10, var11, var12, 26, 6, this.c(-655035147));
+         Smooth.outline(var1, var10, var11, var12, CARD_H, 6, this.c(-655035147));
       }
 
       float var14 = var3 + var5 - 30.0F;
-      this.toggle(var1, var14, var11 + 7.0F, var9);
+      this.toggle(var1, var14, var11 + 10.0F, var9);
       float var15 = var14 - 8.0F;
       boolean var7 = var2 == this.binding;
       if (var7 || var2.getKey() != -1) {
          String var17 = var7 ? "..." : MenuKit.keyName(var2.getKey()).toUpperCase(Locale.ROOT);
-         float var18 = width(var17, "geist-semibold.ttf", 6.4F) + 10.0F;
-         Smooth.rect(var1, Math.round(var15 - var18), var11 + 7, Math.round(var18), 12, 4, this.c(var7 ? MenuKit.withAlpha(var13, 90) : 352321535));
-         Smooth.outline(var1, Math.round(var15 - var18), var11 + 7, Math.round(var18), 12, 4, this.c(var7 ? MenuKit.withAlpha(var13, 210) : 486539263));
-         this.text(var1, var17, "geist-semibold.ttf", var15 - var18 + 5.0F, var11 + 15.6F, 6.4F, var7 ? -723723 : -7434602);
+         float var18 = width(var17, "geist-semibold.ttf", 6.8F) + 10.0F;
+         Smooth.rect(var1, Math.round(var15 - var18), var11 + 9, Math.round(var18), 14, 4, this.c(var7 ? MenuKit.withAlpha(var13, 90) : 352321535));
+         Smooth.outline(var1, Math.round(var15 - var18), var11 + 9, Math.round(var18), 14, 4, this.c(var7 ? MenuKit.withAlpha(var13, 210) : 486539263));
+         this.text(var1, var17, "geist-semibold.ttf", var15 - var18 + 5.0F, var11 + 18.8F, 6.8F, var7 ? -723723 : -7434602);
          var15 -= var18 + 8.0F;
       }
 
       int iconColor = MenuKit.lerp(MenuKit.lerp(-9342598, -723723, Math.max(var9, var8)), var13, var9);
-      HeriumItemIcons.draw(var1, var2, Math.round(var3 + 8.0F), Math.round(var11 + 6.0F), 13);
+      HeriumItemIcons.draw(var1, var2, Math.round(var3 + 8.0F), Math.round(var11 + 8.0F), 16);
       String var22 = Theme.label(var2.name);
-      float textX = var3 + 24.0F;
+      float textX = var3 + 28.0F;
       float textW = Math.max(20.0F, var15 - textX);
-      String var19 = fit(var22, "geist-semibold.ttf", textW, 8.8F);
-      this.text(var1, var19, "geist-semibold.ttf", textX, var11 + 12.2F, 8.8F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
-      String var21 = fit(var2.description, "geist-medium.ttf", textW, 6.6F);
+      String var19 = fit(var22, "geist-semibold.ttf", textW, 10.5F);
+      this.text(var1, var19, "geist-semibold.ttf", textX, var11 + 15.0F, 10.5F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
+      String var21 = fit(var2.description, "geist-medium.ttf", textW, 7.5F);
       if (!var21.isEmpty()) {
-         this.text(var1, var21, "geist-medium.ttf", textX, var11 + 22.0F, 6.6F, -10724252);
+         this.text(var1, var21, "geist-medium.ttf", textX, var11 + 26.5F, 7.5F, -10724252);
       }
    }
 
