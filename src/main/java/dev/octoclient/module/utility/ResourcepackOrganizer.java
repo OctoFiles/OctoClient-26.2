@@ -78,6 +78,11 @@ public class ResourcepackOrganizer extends Module implements Module.Tickable {
    }
 
    private void applyPreset(Minecraft client, int index) {
+      if (this.packIds[index].getValue() == null || this.packIds[index].getValue().isBlank()) {
+         // Empty preset: do nothing, so no packs are turned off by accident.
+         return;
+      }
+
       PackRepository repository = client.getResourcePackRepository();
       LinkedHashSet<String> selected = new LinkedHashSet<>();
       selected.add("vanilla");

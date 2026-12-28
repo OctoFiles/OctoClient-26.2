@@ -251,15 +251,17 @@ appearance control reachable even without a wheel.
 
 ## Build & run
 
-Requires **JDK 25**.
+Requires **JDK 25**, `unzip`, `curl`, `python3` and a Gradle cache with the Minecraft 26.2
+dependencies (run `./gradlew` once to download them).
 
-```powershell
-./gradlew build        # produces build/libs/octoclient-1.0.0.jar
-./gradlew runClient    # launches a dev client with the mod installed
+```bash
+./scripts/build-jar.sh   # produces build/octoclient-26.2-built.jar
 ```
 
-On Windows: `.\gradlew.bat build`. If `java` is not on PATH, point `JAVA_HOME` at a JDK 25
-before running.
+The script downloads the latest released client jar as the base and compiles the sources
+listed in `scripts/sources.txt` into it. Set `BASE_JAR=/path/to/jar` to use a local base jar.
+Some Kotlin UI pages under `src/main/java` are decompiler output and do not compile; the
+Gradle build is therefore not usable for the full jar. Use `scripts/build-jar.sh`.
 
 Install into a real client by dropping `octoclient-1.0.0.jar` plus
 [Fabric API](https://modrinth.com/mod/fabric-api) (built for 26.2) into `mods/`;

@@ -82,3 +82,6 @@ _tmp_attach/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- Build script output ---
+/base/
