@@ -991,6 +991,16 @@ public final class HeriumPanelScreen extends Screen {
       float prevAlpha = this.localAlpha;
       this.localAlpha = prevAlpha * tabIn;
       var1.enableScissor(left - 4, areaTop, right + 4, areaBottom);
+      HModule clientSettings = null;
+      for (HModule item : HeriumModules.all()) {
+         if ("Client Settings".equals(item.name)) {
+            clientSettings = item;
+            break;
+         }
+      }
+      if (clientSettings != null) {
+         this.pane.show(clientSettings);
+      }
       float y = areaTop + 6 - this.settingsScroll + (1.0F - tabIn) * 10.0F;
       this.text(var1, "Settings", "geist-semibold.ttf", left, y + 14.0F, 11.0F, -723723);
       this.text(var1, fit("RightShift menu, colors and client options", "geist-medium.ttf", width, 6.6F), "geist-medium.ttf", left, y + 28.0F, 6.6F, -7434602);
@@ -1093,24 +1103,19 @@ public final class HeriumPanelScreen extends Screen {
 
       y += sizeCardH + 10.0F;
 
-      // Client settings stay in this menu
-      int csCardH = 66;
-      this.settingsCard(var1, left, width, y, csCardH);
-      this.text(var1, "Client Settings", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
-      this.text(var1, "Open every client option inside this menu.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
-      int btnW = 150;
-      int btnH = 22;
-      int btnX = left + 12;
-      int btnY = Math.round(y + 38.0F);
-      boolean btnInside = var3 >= areaTop && var3 < areaBottom;
-      boolean btnHover = btnInside && var2 >= btnX && var2 < btnX + btnW && var3 >= btnY && var3 < btnY + btnH;
-      float bh = this.anim("settingsHover", "client", btnHover, 12.0F);
-      Smooth.rect(var1, btnX, btnY, btnW, btnH, 6, this.c(MenuKit.lerp(0x18FFFFFF, MenuKit.withAlpha(accent, 90), bh)));
-      Smooth.outline(var1, btnX, btnY, btnW, btnH, 6, this.c(MenuKit.lerp(0x24FFFFFF, MenuKit.withAlpha(accent, 200), bh)));
-      this.text(var1, "Open in Herium", "geist-semibold.ttf", btnX + 10, btnY + 14.0F, 6.8F, MenuKit.lerp(-4012338, -723723, bh));
-      this.settingsHit("openSettings", btnX, btnY, btnW, btnH, null);
-
-      y += csCardH + 8.0F;
+      // Every client setting directly in this tab
+      if (clientSettings != null) {
+         int rowsH = clientSettings.settings().size() * 28 + 24;
+         int csCardH = 48 + rowsH + 6;
+         this.settingsCard(var1, left, width, y, csCardH);
+         this.text(var1, "Client Settings", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
+         this.text(var1, "Every client option, right inside this menu.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+         var1.fill(left + 12, Math.round(y + 36.0F), right - 12, Math.round(y + 37.0F), this.c(385875967));
+         this.pane.render(var1, left + 14, Math.round(y + 42.0F), width - 28, rowsH, var2, var3, this.alpha * this.localAlpha, this.delta);
+         y += csCardH + 8.0F;
+      } else {
+         y += 8.0F;
+      }
       var1.disableScissor();
       this.localAlpha = prevAlpha;
       this.settingsContent = y - areaTop + this.settingsScroll;

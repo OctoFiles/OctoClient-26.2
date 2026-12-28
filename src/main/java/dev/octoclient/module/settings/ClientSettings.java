@@ -105,7 +105,7 @@ public class ClientSettings extends Module {
    private final NumberSetting menuWidth = new NumberSetting("Menu Width", "Width of the RightShift menu as a share of the screen", 0.84, 0.4, 1.0, 0.02);
    private final NumberSetting menuHeight = new NumberSetting("Menu Height", "Height of the RightShift menu as a share of the screen", 0.94, 0.4, 1.0, 0.02);
    private final NumberSetting menuSize = new NumberSetting(
-      "Menu Size", "Size of the RightShift menu in every menu style (OctoClient, Purxiy, Purxiy Screen and Herium)", 1.0, 0.5, 1.5, 0.05
+      "Menu Size", "Size of the RightShift menu in every menu style (OctoClient, Purxiy, Purxiy Screen and Herium)", 1.15, 0.5, 1.5, 0.05
    );
    public static final String RSHIFT_OCTOCLIENT = "OctoClient";
    public static final String RSHIFT_PURXIY = "Purxiy";

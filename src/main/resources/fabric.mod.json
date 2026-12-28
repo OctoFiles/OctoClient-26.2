@@ -1,7 +1,7 @@
 {
  "schemaVersion": 1,
  "id": "octoclient",
- "version": "1.0.14",
+ "version": "1.0.15",
  "name": "OctoClient",
  "description": "OctoClient \u2014 dark glassmorphism utility client for Minecraft 26.3 with its own module catalog, fully editable in-game HUD, style picker and cosmetics catalog.",
  "authors": [
