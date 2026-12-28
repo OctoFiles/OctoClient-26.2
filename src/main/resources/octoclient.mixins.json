@@ -121,7 +121,8 @@
     "PauseSettingsButtonMixin",
     "TotemTweaksPopMixin",
     "TotemTweaksRenderMixin",
-    "TotemTweaksHeldMixin"
+    "TotemTweaksHeldMixin",
+    "GraphicsApiOpenGlMixin"
   ],
   "injectors": {
     "defaultRequire": 1
