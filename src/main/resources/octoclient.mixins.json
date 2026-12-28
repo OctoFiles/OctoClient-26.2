@@ -12,6 +12,8 @@
     "OneConfigKeybindConflictsMixin",
     "PauseScreenMixin",
     "LanguageProbeMixin",
+    "KeybindProbeMixin",
+    "TranslationProbeMixin",
     "PauseScreenDisconnectAccessor",
     "ButtonPressConfirmMixin",
     "ServerListFavoritesMixin",
