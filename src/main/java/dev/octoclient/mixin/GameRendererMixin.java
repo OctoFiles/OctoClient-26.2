@@ -59,7 +59,8 @@ public class GameRendererMixin {
       }
 
       ColorSaturation saturation = ColorSaturation.active();
-      if (saturation != null) {
+      boolean pauseMenuOpen = mc.gui.screen() != null && mc.gui.screen().isPauseScreen();
+      if (saturation != null && !pauseMenuOpen) {
          ColorSaturationPost.apply(saturation.saturationStrength(), saturation.contrast(), saturation.brightness(), saturation.hueShift());
       }
    }
@@ -79,6 +80,5 @@ public class GameRendererMixin {
    private void octoclient$sampleFrame(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
       FrametimeRecorder.get().onFrame(Minecraft.getInstance());
       PerformanceOverlay.sampleFrame();
-      dev.octoclient.perf.PerfGuard.onFrame();
    }
 }

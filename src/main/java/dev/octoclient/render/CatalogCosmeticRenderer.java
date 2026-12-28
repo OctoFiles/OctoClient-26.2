@@ -70,12 +70,15 @@ final class CatalogCosmeticRenderer {
    private static final float BANDANA_TOP_Y = -0.484375F;
    private static final float BANDANA_BAND_RADIUS = 5.3F;
    private static final float BANDANA_BAND_MIN_Y = 0.0F;
+   private static final float BANDANA_HELMET_SCALE = 1.25F;
+   private static final float HEAD_CENTER_Y = -0.25F;
    private static final float WING_OFFSET_Y = 0.11875F;
    private static final float WING_FALLBACK_DROP = 0.09375F;
    private static final float WICHTIGER_WING_DROP = 0.25F;
    private static final float DEMON_HELMET_LIFT = 0.25F;
    private static final float DEMON_HORNS_LIFT = 0.125F;
    private static final float EYE_LINE_Y = -0.25F;
+   private static final float EYE_FACE_Z = -0.3125F;
    private static final Map<Identifier, Float> SKIN_EYE_LINES = new java.util.concurrent.ConcurrentHashMap<>();
    private static int debugEyeRow = -1;
    private static float debugEyeScore = 0.0F;
@@ -111,6 +114,7 @@ final class CatalogCosmeticRenderer {
    private static final CatalogCosmeticRenderer.CapeUv ANIMATED_GIF_UV = new CatalogCosmeticRenderer.CapeUv(0.06F, 0.49F, 0.06F, 0.49F, 0.08F, 0.96F);
    private static final Map<String, CatalogCosmeticRenderer.Mesh> MESHES = new java.util.concurrent.ConcurrentHashMap<>();
    private static final Map<String, CatalogCosmeticRenderer.CapeUv> CAPE_UVS = new java.util.concurrent.ConcurrentHashMap<>();
+   private static final Map<String, Identifier> CLEAN_CAPE_IDS = new java.util.concurrent.ConcurrentHashMap<>();
    private static final Set<String> WARNED = java.util.concurrent.ConcurrentHashMap.newKeySet();
    private static final Map<String, Float> BODY_TOP_TARGET = Map.of(
       "BACK", -0.12F, "TAIL", 0.08875F, "SWORD", -0.12F, "ARM_BAND", -0.19F, "NECK", -0.63F, "BELT", 0.12F, "PET", -0.38F
@@ -159,7 +163,7 @@ final class CatalogCosmeticRenderer {
    private static void renderEntry(
       CosmeticCatalog.Entry entry, PlayerModel playerModel, PoseStack pose, SubmitNodeCollector collector, int light, AvatarRenderState state
    ) {
-      Identifier texture = entry.texture();
+      Identifier texture = "CAPE".equals(entry.type()) ? capeTexture(entry) : entry.texture();
       CatalogCosmeticRenderer.Mesh mesh = meshFor(entry);
       String var8 = entry.type();
       switch (var8) {
@@ -958,6 +962,12 @@ final class CatalogCosmeticRenderer {
 
       pose.pushPose();
       part.translateAndRotate(pose);
+      if (bandana && headCovered(state)) {
+         pose.translate(0.0F, HEAD_CENTER_Y, 0.0F);
+         pose.scale(BANDANA_HELMET_SCALE, BANDANA_HELMET_SCALE, BANDANA_HELMET_SCALE);
+         pose.translate(0.0F, -HEAD_CENTER_Y, 0.0F);
+      }
+
       float liftY = entry.type().equals("HAT") ? -0.06875F : 0.0F;
       if (entry.type().equals("HAT")) {
          for (String path : entry.modelPaths()) {
@@ -972,10 +982,12 @@ final class CatalogCosmeticRenderer {
 
       }
 
+      float zLift = 0.0F;
       if (entry.type().equals("EYES") || isGlasses(entry.name())) {
          CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
          float modelCenterY = (bounds.minY() + bounds.maxY()) * 0.5F * scale;
          liftY = skinEyeLine(state) + modelCenterY - entry.translationY();
+         zLift = EYE_FACE_Z - (entry.translationZ() - bounds.maxZ() * scale);
       }
 
       float anchorY = 0.0F;
@@ -988,7 +1000,7 @@ final class CatalogCosmeticRenderer {
       }
 
       float backZ = entry.type().equals("BACK") || entry.type().equals("SWORD") ? 0.12F : 0.0F;
-      pose.translate(entry.translationX(), entry.translationY() + offsetY + liftY + anchorY, entry.translationZ() + backZ);
+      pose.translate(entry.translationX(), entry.translationY() + offsetY + liftY + anchorY, entry.translationZ() + backZ + zLift);
       pose.scale(scale, -scale, -scale);
       float swayTop = mesh.bounds().maxY();
       float swayTime = state.ageInTicks / 20.0F;
@@ -996,16 +1008,57 @@ final class CatalogCosmeticRenderer {
          ? Math.floorMod((int)(state.ageInTicks * mesh.animation().frameRate() / 20.0F), mesh.animation().frameCount())
          : 0;
       List<CatalogCosmeticRenderer.Triangle> frameTriangles = mesh.frame(animationFrame);
+      float pushCenterY = attachedCenterY(entry.type());
+      float pushAmount = 0.03125F / Math.max(1.0E-4F, Math.abs(scale));
       collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
          for (CatalogCosmeticRenderer.Triangle triangle : frameTriangles) {
             if (bandana) {
                triangle = swayBandana(triangle, swayTop, swayTime);
             }
 
+            triangle = pushOutsideSkin(triangle, pushCenterY, pushAmount);
             emitTriangle(vertices, matrix, light, triangle, entry.flipUVs());
          }
       });
       pose.popPose();
+   }
+
+   private static boolean headCovered(AvatarRenderState state) {
+      return state != null && state.headEquipment != null && !state.headEquipment.isEmpty();
+   }
+
+   /** Model-space Y center (in skin pixels) of the body part a catalog cosmetic sits on. */
+   private static float attachedCenterY(String type) {
+      return switch (type) {
+         case "HAT", "BANDANA", "EARS", "NOSE", "MOUTH", "EYES", "MASK", "INSIDER_NAMETAG_ICON", "BLC_NAMETAG_ICON", "INSIDER_NAMETAG_BORDER" -> -4.0F;
+         case "BOW", "ARM_BAND" -> 4.0F;
+         default -> 6.0F;
+      };
+   }
+
+   /** Moves every vertex outward from the part center so the cosmetic renders above the skin's 3D outer layer. */
+   private static CatalogCosmeticRenderer.Triangle pushOutsideSkin(CatalogCosmeticRenderer.Triangle triangle, float centerY, float amount) {
+      return new CatalogCosmeticRenderer.Triangle(
+         pushOutsideSkinVertex(triangle.first(), centerY, amount),
+         pushOutsideSkinVertex(triangle.second(), centerY, amount),
+         pushOutsideSkinVertex(triangle.third(), centerY, amount)
+      );
+   }
+
+   private static CatalogCosmeticRenderer.Vertex pushOutsideSkinVertex(CatalogCosmeticRenderer.Vertex vertex, float centerY, float amount) {
+      Vector3f position = vertex.position();
+      float dx = position.x();
+      float dy = position.y() - centerY;
+      float dz = position.z();
+      float length = (float)Math.sqrt((double)(dx * dx + dy * dy + dz * dz));
+      if (length < 1.0E-5F) {
+         return vertex;
+      }
+
+      float factor = amount / length;
+      return new CatalogCosmeticRenderer.Vertex(
+         new Vector3f(position.x() + dx * factor, position.y() + dy * factor, position.z() + dz * factor), vertex.u(), vertex.v()
+      );
    }
 
    private static CatalogCosmeticRenderer.Triangle swayBandana(CatalogCosmeticRenderer.Triangle triangle, float topY, float time) {
@@ -1209,19 +1262,43 @@ final class CatalogCosmeticRenderer {
       pose.pushPose();
       model.body.translateAndRotate(pose);
       boolean wichtigerWings = entry.modelPaths().stream().anyMatch(path -> path != null && path.endsWith("/wichtiger.obj"));
-      float headClearance = wichtigerWings ? 0.25F : 0.0F;
-      pose.translate(entry.translationX(), entry.translationY() + 0.11875F + 0.06875F + headClearance, entry.translationZ() + 0.18125F);
       float wingScale = entry.scale() * 1.25F;
+      // Sit the wing root on the back of the player (body back is at z = +0.125) so the wings do not float behind it.
+      float rootZ = swing != null ? swing.rootZ() : 0.0F;
+      float backSnap = Math.max(-0.5F, Math.min(0.5F, 0.14F - (0.18125F + rootZ * wingScale / 16.0F)));
+      pose.translate(
+         entry.translationX(),
+         entry.translationY() + 0.11875F + 0.06875F + (wichtigerWings ? 0.25F : 0.0F),
+         entry.translationZ() + 0.18125F + backSnap
+      );
       pose.scale(wingScale, wingScale, wingScale);
       collector.submitCustomGeometry(pose, RenderTypes.entityCutout(texture), (matrix, vertices) -> {
          float[] scratch = new float[9];
          int count = frameFirst.size();
+         float delta = 0.0F;
+         if (swing != null) {
+            float side = Math.signum(swing.tipX() - swing.rootX());
+            float probe = side < 0.0F ? -Float.MAX_VALUE : Float.MAX_VALUE;
+
+            for (int i = 0; i < count; i++) {
+               CatalogCosmeticRenderer.Triangle triangle = frameFirst.get(i);
+               CatalogCosmeticRenderer.Triangle next = frameSecond.size() == count ? frameSecond.get(i) : triangle;
+               wingPoint(scratch, 0, triangle.first(), next.first(), frameBlend, md5, swing, false, 0.0F);
+               probe = side < 0.0F ? Math.max(probe, scratch[0]) : Math.min(probe, scratch[0]);
+               wingPoint(scratch, 0, triangle.second(), next.second(), frameBlend, md5, swing, false, 0.0F);
+               probe = side < 0.0F ? Math.max(probe, scratch[0]) : Math.min(probe, scratch[0]);
+               wingPoint(scratch, 0, triangle.third(), next.third(), frameBlend, md5, swing, false, 0.0F);
+               probe = side < 0.0F ? Math.max(probe, scratch[0]) : Math.min(probe, scratch[0]);
+            }
+
+            delta = -side * 0.3F - probe;
+         }
 
          for (int i = 0; i < count; i++) {
             CatalogCosmeticRenderer.Triangle triangle = frameFirst.get(i);
             CatalogCosmeticRenderer.Triangle next = frameSecond.size() == count ? frameSecond.get(i) : triangle;
-            emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend, entry.flipUVs(), false, md5, swing, scratch);
-            emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend, entry.flipUVs(), true, md5, swing, scratch);
+            emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend, entry.flipUVs(), false, md5, swing, delta, scratch);
+            emitWingTriangle(vertices, matrix, light, triangle, next, frameBlend, entry.flipUVs(), true, md5, swing, delta, scratch);
          }
       });
       pose.popPose();
@@ -1238,11 +1315,12 @@ final class CatalogCosmeticRenderer {
       boolean mirror,
       boolean md5,
       CatalogCosmeticRenderer.WingSwing swing,
+      float delta,
       float[] scratch
    ) {
-      wingPoint(scratch, 0, triangle.first(), next.first(), blend, md5, swing, mirror);
-      wingPoint(scratch, 3, triangle.second(), next.second(), blend, md5, swing, mirror);
-      wingPoint(scratch, 6, triangle.third(), next.third(), blend, md5, swing, mirror);
+      wingPoint(scratch, 0, triangle.first(), next.first(), blend, md5, swing, mirror, delta);
+      wingPoint(scratch, 3, triangle.second(), next.second(), blend, md5, swing, mirror, delta);
+      wingPoint(scratch, 6, triangle.third(), next.third(), blend, md5, swing, mirror, delta);
       if (mirror) {
          swapPoints(scratch, 3, 6);
       }
@@ -1297,7 +1375,8 @@ final class CatalogCosmeticRenderer {
       float blend,
       boolean md5,
       CatalogCosmeticRenderer.WingSwing swing,
-      boolean mirror
+      boolean mirror,
+      float delta
    ) {
       float x = vertex.x() + (next.x() - vertex.x()) * blend;
       float y = vertex.y() + (next.y() - vertex.y()) * blend;
@@ -1325,12 +1404,10 @@ final class CatalogCosmeticRenderer {
          pz = -dx * sin + pz * cos;
       }
 
+      // Slide the whole wing so its inner edge meets the centre plane (no gap between the two wings).
+      px += delta;
       if (mirror) {
          px = -px;
-      }
-
-      if (Math.abs(px) > 1.0E-5F) {
-         px += Math.signum(px) * -1.0F;
       }
 
       out[offset] = px;
@@ -1502,14 +1579,17 @@ final class CatalogCosmeticRenderer {
             capeVertex(consumer, matrix, light, lx0, iy0, iz0, uv.u1(), vTop, -ny0, -nz0);
             capeVertex(consumer, matrix, light, lx1, iy1, iz1, uv.u1(), vBottom, -ny1, -nz1);
             capeVertex(consumer, matrix, light, rx1, iy1, iz1, uv.u0(), vBottom, -ny1, -nz1);
-            capeVertex(consumer, matrix, light, lx0, iy0, iz0, uv.u1(), vTop, -1.0F, 0.0F, 0.0F);
-            capeVertex(consumer, matrix, light, lx0, oy0, oz0, uv.u1(), vTop, -1.0F, 0.0F, 0.0F);
-            capeVertex(consumer, matrix, light, lx1, oy1, oz1, uv.u1(), vBottom, -1.0F, 0.0F, 0.0F);
-            capeVertex(consumer, matrix, light, lx1, iy1, iz1, uv.u1(), vBottom, -1.0F, 0.0F, 0.0F);
-            capeVertex(consumer, matrix, light, rx0, iy0, iz0, uv.u0(), vTop, 1.0F, 0.0F, 0.0F);
-            capeVertex(consumer, matrix, light, rx1, iy1, iz1, uv.u0(), vBottom, 1.0F, 0.0F, 0.0F);
-            capeVertex(consumer, matrix, light, rx1, oy1, oz1, uv.u0(), vBottom, 1.0F, 0.0F, 0.0F);
-            capeVertex(consumer, matrix, light, rx0, oy0, oz0, uv.u0(), vTop, 1.0F, 0.0F, 0.0F);
+            // Side faces sample a few pixels inside the artwork edge, so leftover card frames or bright rims do not show as white cape edges.
+            float sideU1 = uv.u1() - 0.018F;
+            float sideU0 = uv.u0() + 0.018F;
+            capeVertex(consumer, matrix, light, lx0, iy0, iz0, sideU1, vTop, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, lx0, oy0, oz0, sideU1, vTop, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, lx1, oy1, oz1, sideU1, vBottom, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, lx1, iy1, iz1, sideU1, vBottom, -1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx0, iy0, iz0, sideU0, vTop, 1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx1, iy1, iz1, sideU0, vBottom, 1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx1, oy1, oz1, sideU0, vBottom, 1.0F, 0.0F, 0.0F);
+            capeVertex(consumer, matrix, light, rx0, oy0, oz0, sideU0, vTop, 1.0F, 0.0F, 0.0F);
             if (i == 15) {
                capeVertex(consumer, matrix, light, lx1, iy1, iz1, uv.u1(), vBottom, 0.0F, 1.0F, 0.0F);
                capeVertex(consumer, matrix, light, lx1, oy1, oz1, uv.u1(), vBottom, 0.0F, 1.0F, 0.0F);
@@ -1577,7 +1657,7 @@ final class CatalogCosmeticRenderer {
                if (aspect >= 0.9F && aspect <= 1.02F) {
                   int cellW = Math.max(2, width / 2);
                   int cellHx = Math.max(2, Math.round((float)height * 0.73913044F));
-                  int[] outer = trimStoreMatte(image, artworkRect(image, 0, 0, cellW, cellHx));
+                  int[] outer = trimStoreFrame(image, 0, 0, cellW, cellHx);
                   int[] inner = artworkRect(image, cellW, 0, cellW, cellHx);
                   return new CatalogCosmeticRenderer.CapeUv(
                      inset(outer[0], width),
@@ -1589,7 +1669,7 @@ final class CatalogCosmeticRenderer {
                   );
                }
 
-               int[] full = trimStoreMatte(image, artworkRect(image, 0, 0, width, height));
+               int[] full = trimStoreFrame(image, 0, 0, width, height);
                cellH = new CatalogCosmeticRenderer.CapeUv(
                   inset(full[0], width), inset(full[2], width), inset(full[0], width), inset(full[2], width), inset(full[1], height), inset(full[3], height)
                );
@@ -1607,6 +1687,462 @@ final class CatalogCosmeticRenderer {
 
    private static float inset(int pixel, int size) {
       return (float)pixel / (float)size;
+   }
+
+   /** Crops the thin store-card frame ring (a uniform line band inside a matte margin) off each side of a cape cell. */
+   private static int[] trimStoreFrame(NativeImage image, int x0, int y0, int w, int h) {
+      int maxX = Math.max(2, (int)(w * 0.30F));
+      int maxY = Math.max(2, (int)(h * 0.30F));
+      int leftInset = detectFrameSide(image, x0, y0, w, h, 0, maxX);
+      int rightInset = detectFrameSide(image, x0, y0, w, h, 1, maxX);
+      int topInset = detectFrameSide(image, x0, y0, w, h, 2, maxY);
+      int bottomInset = detectFrameSide(image, x0, y0, w, h, 3, maxY);
+      // Glow cards (BastiGHG ZickZack v4, AustrianGaming v4, ...) have a thin bright rim at the very edge and the real
+      // rounded frame ring a few pixels inside; peel the rim first, then look for that inner ring.
+      if (leftInset >= 1 && leftInset <= 2 && rightInset >= 1 && rightInset <= 2 && topInset >= 1 && topInset <= 2 && bottomInset >= 1 && bottomInset <= 2) {
+         int inner = detectInnerFrame(image, x0, y0, w, h, 0);
+         if (inner > leftInset) leftInset = inner;
+         inner = detectInnerFrame(image, x0, y0, w, h, 1);
+         if (inner > rightInset) rightInset = inner;
+         inner = detectInnerFrame(image, x0, y0, w, h, 2);
+         if (inner > topInset) topInset = inner;
+         inner = detectInnerFrame(image, x0, y0, w, h, 3);
+         if (inner > bottomInset) bottomInset = inner;
+      }
+      // A 1-2 px hit only peels the glow line of the card edge; step one more pixel in so the bright rim is gone.
+      if (leftInset == 1 || leftInset == 2) leftInset++;
+      if (rightInset == 1 || rightInset == 2) rightInset++;
+      if (topInset == 1 || topInset == 2) topInset++;
+      if (bottomInset == 1 || bottomInset == 2) bottomInset++;
+      int left = x0 + leftInset;
+      int right = x0 + w - rightInset;
+      int top = y0 + topInset;
+      int bottom = y0 + h - bottomInset;
+      if ((float)(right - left) < (float)w * 0.35F) {
+         left = x0;
+         right = x0 + w;
+      }
+
+      if ((float)(bottom - top) < (float)h * 0.35F) {
+         top = y0;
+         bottom = y0 + h;
+      }
+
+      return new int[]{left, top, right, bottom};
+   }
+
+   private static int detectFrameSide(NativeImage image, int x0, int y0, int w, int h, int side, int maxLines) {
+      int length = side <= 1 ? h : w;
+      int count = side <= 1 ? w : h;
+      int limit = Math.min(count, maxLines + 4);
+      double[] mean = new double[limit];
+      double[] std = new double[limit];
+
+      for (int i = 0; i < limit; i++) {
+         double sum = 0.0;
+         double sumSq = 0.0;
+         int visible = 0;
+
+         for (int t = 0; t < length; t++) {
+            int x;
+            int y;
+            if (side == 0) {
+               x = x0 + i;
+               y = y0 + t;
+            } else if (side == 1) {
+               x = x0 + w - 1 - i;
+               y = y0 + t;
+            } else if (side == 2) {
+               x = x0 + t;
+               y = y0 + i;
+            } else {
+               x = x0 + t;
+               y = y0 + h - 1 - i;
+            }
+
+            int color = image.getPixel(x, y);
+            if ((color >>> 24 & 0xFF) <= 16) {
+               continue;
+            }
+
+            double lum = ((color >> 16 & 0xFF) + (color >> 8 & 0xFF) + (color & 0xFF)) / 3.0;
+            sum += lum;
+            sumSq += lum * lum;
+            visible++;
+         }
+
+         if ((double)visible < 0.5 * (double)length) {
+            mean[i] = Double.NaN;
+            std[i] = Double.NaN;
+         } else {
+            mean[i] = sum / (double)visible;
+            double variance = sumSq / (double)visible - mean[i] * mean[i];
+            std[i] = Math.sqrt(Math.max(0.0, variance));
+         }
+      }
+
+      for (int a = 0; a < maxLines && a < limit; a++) {
+         if (!frameLineCandidate(mean, std, a)) {
+            continue;
+         }
+
+         if (a > 0 && !Double.isNaN(mean[a - 1]) && !(mean[a - 1] < mean[a] - 6.0 || std[a - 1] >= 55.0)) {
+            continue;
+         }
+
+         int b = a;
+
+         while (b + 1 < maxLines && b + 1 < limit && b + 1 - a < 8 && frameLineCandidate(mean, std, b + 1)) {
+            if (mean[b + 1] < frameBandMean(mean, a, b) - 5.0) {
+               break;
+            }
+
+            b++;
+         }
+
+         if (b - a + 1 >= 8) {
+            continue;
+         }
+
+         double bandMean = frameBandMean(mean, a, b);
+         int next = b + 1;
+         boolean valid;
+         if (next >= limit || Double.isNaN(mean[next])) {
+            valid = true;
+         } else {
+            boolean differs = mean[next] < bandMean - 5.0 || std[next] >= 55.0 || mean[next] > bandMean + 25.0;
+            boolean distinct = Math.abs(mean[next] - bandMean) >= 5.0 || std[next] >= 55.0;
+            valid = differs && distinct;
+         }
+
+         if (valid) {
+            return b + 1;
+         }
+      }
+
+      return 0;
+   }
+
+   /** Finds the inner rounded-frame ring of a glow card (inset 7..13 px) and returns the inset that steps past it, or 0. */
+   private static int detectInnerFrame(NativeImage image, int x0, int y0, int w, int h, int side) {
+      int length = side <= 1 ? h : w;
+      int count = side <= 1 ? w : h;
+      int limit = Math.min(count, 16);
+      double[] mean = new double[limit];
+      double[] std = new double[limit];
+
+      for (int i = 0; i < limit; i++) {
+         double sum = 0.0;
+         double sumSq = 0.0;
+         int visible = 0;
+
+         for (int t = 0; t < length; t++) {
+            int x;
+            int y;
+            if (side == 0) {
+               x = x0 + i;
+               y = y0 + t;
+            } else if (side == 1) {
+               x = x0 + w - 1 - i;
+               y = y0 + t;
+            } else if (side == 2) {
+               x = x0 + t;
+               y = y0 + i;
+            } else {
+               x = x0 + t;
+               y = y0 + h - 1 - i;
+            }
+
+            int color = image.getPixel(x, y);
+            if ((color >>> 24 & 0xFF) <= 16) {
+               continue;
+            }
+
+            double lum = ((color >> 16 & 0xFF) + (color >> 8 & 0xFF) + (color & 0xFF)) / 3.0;
+            sum += lum;
+            sumSq += lum * lum;
+            visible++;
+         }
+
+         if ((double)visible < 0.5 * (double)length) {
+            mean[i] = Double.NaN;
+            std[i] = Double.NaN;
+         } else {
+            mean[i] = sum / (double)visible;
+            double variance = sumSq / (double)visible - mean[i] * mean[i];
+            std[i] = Math.sqrt(Math.max(0.0, variance));
+         }
+      }
+
+      int best = -1;
+      double bestMean = 0.0;
+
+      for (int k = 7; k <= 13 && k < limit; k++) {
+         // Only a clean, straight ring counts; a bright line broken up by artwork (e.g. a badge hanging on it) stays.
+         if (Double.isNaN(mean[k]) || std[k] >= 45.0 || mean[k] < 60.0) {
+            continue;
+         }
+
+         if (k > 0 && !Double.isNaN(mean[k - 1]) && mean[k] < mean[k - 1] + 5.0) {
+            continue;
+         }
+
+         if (k + 1 < limit && !Double.isNaN(mean[k + 1]) && mean[k] < mean[k + 1] - 15.0) {
+            continue;
+         }
+
+         if (mean[k] > bestMean) {
+            bestMean = mean[k];
+            best = k;
+         }
+      }
+
+      return best < 0 ? 0 : best + 2;
+   }
+
+   /**
+    * Glow cards (BastiGHG ZickZack v4, ...) keep a thin frame line near the top edge when the artwork
+    * (chain, badge) touches it. Erase only that line where no artwork crosses it and return a cleaned texture.
+    */
+   static Identifier capeTexture(CosmeticCatalog.Entry entry) {
+      String path = entry.texturePath();
+      Identifier base = entry.texture();
+      if (path == null || ExternalCosmetics.has(RESOURCE_ROOT + path) || AnimatedCapeTextures.catalogTextureId(path) != null || CatalogCapeAnimations.clip(path) != null) {
+         return base;
+      }
+
+      Identifier cached = CLEAN_CAPE_IDS.get(path);
+      if (cached != null) {
+         return cached;
+      }
+
+      try (InputStream stream = ExternalCosmetics.openIfPresent(RESOURCE_ROOT + path)) {
+         if (stream == null) {
+            return base;
+         }
+
+         NativeImage image = NativeImage.read(stream);
+         boolean glowChanged = eraseGlowCapeTop(image);
+         boolean cornerChanged = eraseDarkCardCorners(image);
+         if (!glowChanged && !cornerChanged) {
+            image.close();
+            return base;
+         }
+
+         Minecraft client = Minecraft.getInstance();
+         if (client == null) {
+            image.close();
+            return base;
+         }
+
+         Identifier id = Identifier.fromNamespaceAndPath("octoclient", "dynamic/capes/clean/" + path.replaceAll("[^A-Za-z0-9/_.-]", "_"));
+         DynamicTexture texture = new DynamicTexture(() -> "OctoClient clean cape " + path, image);
+         client.getTextureManager().register(id, texture);
+         CLEAN_CAPE_IDS.put(path, id);
+         return id;
+      } catch (IOException | RuntimeException failure) {
+         return base;
+      }
+   }
+
+   private static boolean eraseGlowCapeTop(NativeImage image) {
+      int width = image.getWidth();
+      int height = image.getHeight();
+      if (width < 120 || height <= 0) {
+         return false;
+      }
+
+      float aspect = (float)width / (float)height;
+      if (aspect < 0.9F || aspect > 1.02F) {
+         return false;
+      }
+
+      int cellW = width / 2;
+      int cellH = Math.round((float)height * 0.73913044F);
+      int maxX = Math.max(2, (int)(cellW * 0.30F));
+      int maxY = Math.max(2, (int)(cellH * 0.30F));
+      int l = detectFrameSide(image, 0, 0, cellW, cellH, 0, maxX);
+      int r = detectFrameSide(image, 0, 0, cellW, cellH, 1, maxX);
+      int t = detectFrameSide(image, 0, 0, cellW, cellH, 2, maxY);
+      int b = detectFrameSide(image, 0, 0, cellW, cellH, 3, maxY);
+      if (l < 1 || l > 2 || r < 1 || r > 2 || t < 1 || t > 2 || b < 1 || b > 2) {
+         return false;
+      }
+
+      int innerTop = detectInnerFrame(image, 0, 0, cellW, cellH, 2);
+      if (innerTop > 0) {
+         return false;
+      }
+
+      int innerLeft = detectInnerFrame(image, 0, 0, cellW, cellH, 0);
+      int left = innerLeft > 0 ? innerLeft : l + 1;
+      int right = cellW - (r + 1);
+      int ringRow = -1;
+      double ringMean = 0.0;
+
+      for (int k = 7; k <= 12; k++) {
+         double sum = 0.0;
+         int n = 0;
+
+         for (int x = left; x < right; x++) {
+            sum += luminance(image.getPixel(x, k));
+            n++;
+         }
+
+         if (n > 0 && sum / (double)n > ringMean) {
+            ringMean = sum / (double)n;
+            ringRow = k;
+         }
+      }
+
+      if (ringRow < 0 || ringMean < 55.0) {
+         return false;
+      }
+
+      int from = Math.max(2, ringRow - 4);
+      int to = ringRow + 2;
+      int source = Math.max(1, ringRow - 7);
+      int changed = 0;
+
+      for (int x = left; x < right; x++) {
+         boolean art = false;
+
+         for (int y = 0; y < from - 1 && !art; y++) {
+            if (luminance(image.getPixel(x, y)) > 90.0) {
+               art = true;
+            }
+         }
+
+         for (int y = to + 1; y <= to + 9 && !art; y++) {
+            if (luminance(image.getPixel(x, y)) > 90.0) {
+               art = true;
+            }
+         }
+
+         if (art) {
+            continue;
+         }
+
+         int fill = image.getPixel(x, source);
+
+         for (int y = from; y <= to; y++) {
+            image.setPixel(x, y, fill);
+            changed++;
+         }
+      }
+
+      return changed > 0;
+   }
+
+   /**
+    * Store-card capes have rounded corners: after the straight frame lines are cropped away, the dark matte of the
+    * card corner stays inside the cape rectangle. Cut such small dark corner blobs to transparent so the cape gets
+    * clean rounded corners. Dark areas that reach far into the picture are artwork and stay untouched.
+    */
+   private static boolean eraseDarkCardCorners(NativeImage image) {
+      int width = image.getWidth();
+      int height = image.getHeight();
+      if (width < 16 || height < 16) {
+         return false;
+      }
+
+      float aspect = (float)width / (float)height;
+      int cellW = aspect >= 0.9F && aspect <= 1.02F ? width / 2 : width;
+      int cellH = aspect >= 0.9F && aspect <= 1.02F ? Math.round((float)height * 0.73913044F) : height;
+      int[] rect = trimStoreFrame(image, 0, 0, cellW, cellH);
+      int left = rect[0];
+      int top = rect[1];
+      int right = rect[2];
+      int bottom = rect[3];
+      if (right - left < 8 || bottom - top < 8) {
+         return false;
+      }
+
+      boolean changed = false;
+      changed |= eraseCornerBlob(image, left, top, 1, 1, left, top, right, bottom);
+      changed |= eraseCornerBlob(image, right - 1, top, -1, 1, left, top, right, bottom);
+      changed |= eraseCornerBlob(image, left, bottom - 1, 1, -1, left, top, right, bottom);
+      changed |= eraseCornerBlob(image, right - 1, bottom - 1, -1, -1, left, top, right, bottom);
+      return changed;
+   }
+
+   private static boolean eraseCornerBlob(NativeImage image, int startX, int startY, int dx, int dy, int left, int top, int right, int bottom) {
+      int w = right - left;
+      int h = bottom - top;
+      boolean[] seen = new boolean[w * h];
+      java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+      java.util.ArrayList<int[]> blob = new java.util.ArrayList<>();
+      if (!isDarkCardPixel(image, startX, startY)) {
+         return false;
+      }
+
+      seen[(startY - top) * w + (startX - left)] = true;
+      queue.add(new int[]{startX, startY});
+      int limit = 900;
+      int reach = 26;
+
+      while (!queue.isEmpty()) {
+         int[] point = queue.poll();
+         int x = point[0];
+         int y = point[1];
+         if (blob.size() >= limit || (x - startX) * dx > reach || (y - startY) * dy > reach) {
+            return false;
+         }
+
+         blob.add(point);
+         int[][] steps = new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+         for (int[] step : steps) {
+            int nx = x + step[0];
+            int ny = y + step[1];
+            if (nx < left || nx >= right || ny < top || ny >= bottom) {
+               continue;
+            }
+
+            int index = (ny - top) * w + (nx - left);
+            if (!seen[index] && isDarkCardPixel(image, nx, ny)) {
+               seen[index] = true;
+               queue.add(new int[]{nx, ny});
+            }
+         }
+      }
+
+      if (blob.size() < 6) {
+         return false;
+      }
+
+      for (int[] point : blob) {
+         image.setPixel(point[0], point[1], image.getPixel(point[0], point[1]) & 0x00FFFFFF);
+      }
+
+      return true;
+   }
+
+   private static boolean isDarkCardPixel(NativeImage image, int x, int y) {
+      int color = image.getPixel(x, y);
+      if ((color >>> 24 & 0xFF) <= 16) {
+         return false;
+      }
+
+      return luminance(color) < 42.0;
+   }
+
+   private static double luminance(int color) {
+      return ((color >> 16 & 0xFF) + (color >> 8 & 0xFF) + (color & 0xFF)) / 3.0;
+   }
+
+   private static boolean frameLineCandidate(double[] mean, double[] std, int index) {
+      return !Double.isNaN(mean[index]) && std[index] < 55.0 && mean[index] >= 25.0;
+   }
+
+   private static double frameBandMean(double[] mean, int from, int to) {
+      double sum = 0.0;
+
+      for (int i = from; i <= to; i++) {
+         sum += mean[i];
+      }
+
+      return sum / (double)(to - from + 1);
    }
 
    private static int[] artworkRect(NativeImage image, int x0, int y0, int w, int h) {
@@ -2039,14 +2575,14 @@ final class CatalogCosmeticRenderer {
 
       for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
          for (CatalogCosmeticRenderer.Vertex vertex : List.of(triangle.first(), triangle.second(), triangle.third())) {
-            if (vertex.y() > 0.0F) {
+            if (vertex.y() > BANDANA_BAND_MIN_Y) {
                radius = Math.max(radius, Math.max(Math.abs(vertex.x()), Math.abs(vertex.z())));
             }
          }
       }
 
-      if (!(radius <= 0.0F) && !(radius >= 5.3F)) {
-         float factor = 5.3F / radius;
+      if (!(radius <= 0.0F) && !(radius >= BANDANA_BAND_RADIUS)) {
+         float factor = BANDANA_BAND_RADIUS / radius;
          List<CatalogCosmeticRenderer.Triangle> result = new ArrayList<>(triangles.size());
 
          for (CatalogCosmeticRenderer.Triangle triangle : triangles) {
@@ -2805,7 +3341,7 @@ final class CatalogCosmeticRenderer {
    private static record Weight(int joint, float bias, Vector3f position) {
    }
 
-   private static record WingSwing(float base, float inner, float outer, float rootX, float tipX) {
+   private static record WingSwing(float base, float inner, float outer, float rootX, float tipX, float rootZ) {
       private static CatalogCosmeticRenderer.WingSwing at(CatalogCosmeticRenderer.Mesh mesh, float seconds) {
          CatalogCosmeticRenderer.Bounds bounds = mesh.bounds();
          boolean minNearer = Math.abs(bounds.minX()) <= Math.abs(bounds.maxX());
@@ -2815,8 +3351,24 @@ final class CatalogCosmeticRenderer {
             return null;
          } else {
             float base = (float)((double)(-Math.signum(tipX - rootX)) * Math.toRadians(40.0));
+            float band = Math.max(Math.abs(tipX - rootX) * 0.12F, 0.4F);
+            boolean md5 = mesh.md5();
+            float sumZ = 0.0F;
+            int countZ = 0;
+
+            for (CatalogCosmeticRenderer.Triangle triangle : mesh.frameZero()) {
+               for (CatalogCosmeticRenderer.Vertex vertex : new CatalogCosmeticRenderer.Vertex[]{triangle.first(), triangle.second(), triangle.third()}) {
+                  Vector3f position = vertex.position();
+                  if (Math.abs(position.x() - rootX) <= band) {
+                     sumZ += md5 ? position.y() : position.z();
+                     countZ++;
+                  }
+               }
+            }
+
+            float rootZ = countZ > 0 ? sumZ / countZ : 0.0F;
             return new CatalogCosmeticRenderer.WingSwing(
-               base, CatalogCosmeticRenderer.wingInnerYaw(seconds), CatalogCosmeticRenderer.wingOuterYaw(seconds), rootX, tipX
+               base, CatalogCosmeticRenderer.wingInnerYaw(seconds), CatalogCosmeticRenderer.wingOuterYaw(seconds), rootX, tipX, rootZ
             );
          }
       }

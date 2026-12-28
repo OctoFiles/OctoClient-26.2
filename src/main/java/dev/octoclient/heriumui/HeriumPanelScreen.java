@@ -64,6 +64,18 @@ public final class HeriumPanelScreen extends Screen {
    private float delta;
    private float open;
    private float alpha;
+   private float localAlpha = 1.0F;
+   private String lastGridKey = "";
+   private long gridAt = System.nanoTime();
+   private float settingsScroll;
+   private float settingsScrollTarget;
+   private float settingsContent;
+   private float settingsView;
+   private HModule drawerModule;
+   private int drawerX;
+   private int drawerW;
+   private float drawerAnim;
+   private boolean drawerClosing;
    private boolean closing;
    private int wx;
    private int wy;
@@ -159,10 +171,27 @@ public final class HeriumPanelScreen extends Screen {
       this.z = Math.max(0.5F, Math.min(var1.panelScale.get() / 100.0F, var2));
       this.vw = Math.round(this.width / this.z);
       this.vh = Math.round(this.height / this.z);
-      this.ww = Math.clamp(Math.round(this.vw * var1.panelWidth.get() / 100.0F), Math.min(380, this.vw - 8), this.vw - 8);
-      this.wh = Math.clamp(Math.round(this.vh * var1.panelHeight.get() / 100.0F), Math.min(250, this.vh - 8), this.vh - 8);
-      this.wx = (this.vw - this.ww) / 2;
-      this.wy = (this.vh - this.wh) / 2;
+      // The main panel fills the whole frame (no margin / border around it).
+      int fullW = this.vw;
+      this.wh = this.vh;
+      this.wy = 0;
+      float side = easeInOut(this.drawerAnim);
+      if (this.drawerModule != null && side > 0.001F) {
+         int gap = 8;
+         int avail = Math.max(200, this.vw - 16);
+         int sideW = Math.max(Math.min(200, avail - gap - 120), Math.round(avail * 0.34F));
+         int mainW = avail - gap - sideW;
+         int left = (this.vw - avail) / 2;
+         this.drawerW = sideW;
+         this.drawerX = MenuKit.lerp(this.vw + 8, left + mainW + gap, easeOut(this.drawerAnim));
+         this.ww = MenuKit.lerp(fullW, mainW, side);
+         this.wx = MenuKit.lerp(0, left, side);
+      } else {
+         this.ww = fullW;
+         this.wx = 0;
+         this.drawerW = 0;
+         this.drawerX = this.vw + 8;
+      }
    }
 
    public void onClose() {
@@ -195,7 +224,18 @@ public final class HeriumPanelScreen extends Screen {
    }
 
    private int c(int var1) {
-      return MenuKit.alpha(var1, this.alpha);
+      return MenuKit.alpha(var1, this.alpha * this.localAlpha);
+   }
+
+   private static float easeOut(float t) {
+      t = Math.max(0.0F, Math.min(1.0F, t));
+      float inv = 1.0F - t;
+      return 1.0F - inv * inv * inv;
+   }
+
+   private static float easeInOut(float t) {
+      t = Math.max(0.0F, Math.min(1.0F, t));
+      return t < 0.5F ? 4.0F * t * t * t : 1.0F - (float)Math.pow(-2.0F * t + 2.0F, 3.0) / 2.0F;
    }
 
    private void text(GuiGraphics var1, String var2, String var3, float var4, float var5, float var6, int var7) {
@@ -303,12 +343,32 @@ public final class HeriumPanelScreen extends Screen {
          this.minecraft.gui.setScreen(this.parent);
       } else {
          this.alpha = 1.0F - (float)Math.pow(1.0F - this.open, 3.0);
+         this.localAlpha = 1.0F;
+         String contentKey = tab + "|" + category + "|" + this.search + "|" + this.cosmeticFilter;
+         if (!contentKey.equals(this.lastGridKey)) {
+            this.lastGridKey = contentKey;
+            this.gridAt = System.nanoTime();
+         }
+         if (this.selected != null && this.selected != this.drawerModule) {
+            this.drawerModule = this.selected;
+            this.drawerAnim = 0.0F;
+            this.drawerClosing = false;
+         }
+         if (this.selected == null && this.drawerModule != null) {
+            this.drawerClosing = true;
+         }
+         this.drawerAnim = MenuKit.approach(this.drawerAnim, this.selected != null ? 1.0F : 0.0F, this.selected != null ? 6.5F : 8.0F, this.delta);
+         if (this.drawerClosing && this.drawerAnim < 0.01F) {
+            this.drawerModule = null;
+            this.drawerClosing = false;
+         }
          super.extractRenderState(var1.extractor, var2, var3, var4);
          this.hits.clear();
          this.tooltip = null;
          this.layout();
          var1.pose().pushMatrix();
          var1.pose().scale(this.z, this.z);
+         var1.pose().translate(0.0F, (1.0F - this.open) * (this.closing ? -1.0F : 1.0F) * 18.0F);
          float var7 = this.open - 1.0F;
          float var8 = this.closing ? this.open : 1.0F + 2.1F * var7 * var7 * var7 + 1.1F * var7 * var7;
          float var9 = 0.88F + 0.12F * var8;
@@ -319,15 +379,25 @@ public final class HeriumPanelScreen extends Screen {
          var1.pose().translate(-var10, -var11);
          int var12 = Math.round(var2 / this.z);
          int var13 = Math.round(var3 / this.z);
-         int var14 = Theme.accent();
-         int var15 = Math.round(Math.min(170.0F, this.ww * 0.3F));
-         MenuKit.shadow(var1, this.wx, this.wy, this.ww, this.wh, 8, this.alpha);
-         Smooth.rect(var1, this.wx, this.wy, this.ww, this.wh, 8, this.c(Theme.opacity(-166982382)));
+         int var15 = Math.round(Math.min(220.0F, this.ww * 0.36F));
+         boolean fullscreen = this.wx == 0 && this.wy == 0 && this.ww == this.vw && this.wh == this.vh;
+         int panelRadius = fullscreen ? 0 : 8;
+         if (!fullscreen) {
+            MenuKit.shadow(var1, this.wx, this.wy, this.ww, this.wh, panelRadius, this.alpha);
+         }
+
+         Smooth.rect(var1, this.wx, this.wy, this.ww, this.wh, panelRadius, this.c(fullscreen ? 0xE60B0C11 : 0xC40B0C11));
          var1.enableScissor(this.wx + 1, this.wy + 1, this.wx + this.ww - 1, this.wy + this.wh - 1);
-         Smooth.glow(var1, this.wx + Math.round(this.ww * 0.32F), this.wy, var15, this.c(MenuKit.withAlpha(var14, 52)));
-         Smooth.glow(var1, this.wx + Math.round(this.ww * 0.68F), this.wy + this.wh, var15, this.c(MenuKit.withAlpha(var14, 30)));
+         if (!fullscreen) {
+            Smooth.glow(var1, this.wx + Math.round(this.ww * 0.5F), this.wy - 26, var15, this.c(MenuKit.withAlpha(16777215, 26)));
+            Smooth.glow(var1, this.wx + Math.round(this.ww * 0.5F), this.wy + this.wh + 26, var15, this.c(MenuKit.withAlpha(16777215, 14)));
+         }
+
          var1.disableScissor();
-         Smooth.outline(var1, this.wx, this.wy, this.ww, this.wh, 8, this.c(654311423));
+         Smooth.rect(var1, this.wx + 1, this.wy + 1, this.ww - 2, 22, panelRadius, this.c(MenuKit.withAlpha(16777215, 10)));
+         if (!fullscreen) {
+            Smooth.outline(var1, this.wx, this.wy, this.ww, this.wh, panelRadius, this.c(0x33FFFFFF));
+         }
          float var16 = this.wh * 0.24F;
          Mono.watermark(var1, this.wx + this.ww - 40.0F - Mono.watermarkWidth(var16), this.wy + this.wh - var16 - 16.0F, var16, Math.round(13.0F * this.alpha));
          this.drawTop(var1, var12, var13);
@@ -336,6 +406,10 @@ public final class HeriumPanelScreen extends Screen {
             this.drawModules(var1, var12, var13);
          } else {
             this.drawTabSettings(var1, var12, var13);
+         }
+
+         if (tab == HeriumPanelScreen.Tab.MODULES && category != HCategory.COSMETICS && this.drawerModule != null && (this.selected != null || this.drawerAnim > 0.01F)) {
+            this.drawSideDrawer(var1, var12, var13);
          }
 
          this.drawGrip(var1, var12, var13);
@@ -378,6 +452,10 @@ public final class HeriumPanelScreen extends Screen {
       String brand = "OctoClient";
       this.text(var1, brand, "geist-semibold.ttf", this.wx + 32.0F, this.wy + 18.4F, 9.5F, -1);
       float var5 = this.wx + 32.0F + width(brand, "geist-semibold.ttf", 9.5F) + 10.0F;
+      String editLabel = "Edit HUD";
+      float editW = width(editLabel, "geist-semibold.ttf", 7.0F) + 26.0F;
+      float closeX = this.wx + this.ww - 22;
+      float editX = closeX - 6.0F - editW;
 
       for (HeriumPanelScreen.Tab var9 : HeriumPanelScreen.Tab.values()) {
          if (var9 == HeriumPanelScreen.Tab.HUD) {
@@ -385,6 +463,9 @@ public final class HeriumPanelScreen extends Screen {
          }
 
          float var10 = width(var9.label, "geist-semibold.ttf", 7.2F) + 18.0F;
+         if (var5 + var10 > editX - 6.0F) {
+            break;
+         }
          float var11 = 18.0F;
          float var12 = this.wy + 6;
          boolean var13 = var2 >= var5 && var2 < var5 + var10 && var3 >= var12 && var3 < var12 + var11;
@@ -423,10 +504,6 @@ public final class HeriumPanelScreen extends Screen {
          var5 += var10 + 5.0F;
       }
 
-      String editLabel = "Edit HUD";
-      float editW = width(editLabel, "geist-semibold.ttf", 7.0F) + 26.0F;
-      float closeX = this.wx + this.ww - 22;
-      float editX = closeX - 6.0F - editW;
       float editY = this.wy + 5.0F;
       float editH = 18.0F;
       boolean editHover = var2 >= editX && var2 < editX + editW && var3 >= editY && var3 < editY + editH;
@@ -501,7 +578,7 @@ public final class HeriumPanelScreen extends Screen {
       var1.fill(this.wx + 122, var5, this.wx + 122 + 1, this.wy + this.wh - 1, this.c(385875967));
       int var28 = this.wx + 122 + 11;
       int var29 = this.ww - 122 - 22;
-      int var30 = category == HCategory.COSMETICS || this.selected == null ? var29 : Math.round(var29 * 0.46F - 4.0F);
+      int var30 = var29;
       int var31 = Math.min(170, var30);
       Smooth.rect(var1, var28, var5 + 10, var31, 18, 9, this.c(251658239));
       Smooth.outline(var1, var28, var5 + 10, var31, 18, 9, this.c(this.search.isEmpty() ? 452984831 : MenuKit.withAlpha(Theme.accent(), 200)));
@@ -572,9 +649,6 @@ public final class HeriumPanelScreen extends Screen {
          this.drawLock(var1, var28, var29, var2, var3);
       } else {
          this.drawGrid(var1, var33, var2, var3);
-         if (category != HCategory.COSMETICS && this.selected != null) {
-            this.drawDrawer(var1, var28 + var30 + 10, var5 + 10, var29 - var30 - 10, this.wy + this.wh - 10 - (var5 + 10), var2, var3);
-         }
       }
    }
 
@@ -615,7 +689,7 @@ public final class HeriumPanelScreen extends Screen {
 
    private void drawGrid(GuiGraphics var1, List<HModule> var2, int var3, int var4) {
       boolean cosmetics = category == HCategory.COSMETICS;
-      int var5 = this.selected == null || cosmetics ? 2 : 1;
+      int var5 = this.gridW >= 280 ? 2 : 1;
       float var6 = (float)(this.gridW - 5 * (var5 - 1)) / var5;
       int var7 = (var2.size() + var5 - 1) / var5;
       int cardH = cosmetics ? 58 : 26;
@@ -633,17 +707,29 @@ public final class HeriumPanelScreen extends Screen {
          }
          var1.enableScissor(this.gridX - 2, this.gridY - 2, this.gridX + this.gridW + 2, this.gridY + this.gridH);
 
+         long now = System.nanoTime();
+         int stagger = Math.min(var2.size(), 24);
+
          for (int var9 = 0; var9 < var2.size(); var9++) {
             HModule var10 = (HModule)var2.get(var9);
+            float appear = easeOut((float)(now - this.gridAt - (long)(Math.min(var9, stagger) * 14) * 1000000L) / 220000000.0F);
+            if (appear <= 0.001F) {
+               continue;
+            }
+
+            float rise = (1.0F - appear) * 14.0F;
             float var11 = this.gridX + var9 % var5 * (var6 + 5.0F);
-            float var12 = this.gridY + var9 / var5 * step - this.scroll;
+            float var12 = this.gridY + var9 / var5 * step - this.scroll + rise;
             if (!(var12 + cardH < this.gridY) && !(var12 > this.gridY + this.gridH)) {
                boolean var13 = var8 && var3 >= var11 && var3 < var11 + var6 && var4 >= var12 && var4 < var12 + cardH;
+               float prevAlpha = this.localAlpha;
+               this.localAlpha = prevAlpha * appear;
                if (cosmetics) {
                   this.drawCosmeticCard(var1, var10, var11, var12, var6, var13);
                } else {
                   this.drawCard(var1, var10, var11, var12, var6, var13);
                }
+               this.localAlpha = prevAlpha;
 
                float var14 = Math.max(var12, this.gridY);
                float var15 = Math.min(var12 + cardH, this.gridY + this.gridH);
@@ -742,9 +828,13 @@ public final class HeriumPanelScreen extends Screen {
       float var8 = this.anim("card", var2, var6, 8.0F);
       float var9 = this.anim("on", var2, var2.isActive(), 8.0F);
       int var10 = Math.round(var3);
-      int var11 = Math.round(var4);
+      int var11 = Math.round(var4 - var8 * 1.5F);
       int var12 = Math.round(var5);
       int var13 = Theme.accent();
+      if (var8 > 0.01F) {
+         Smooth.glow(var1, var10 + var12 / 2, var11 + 13, Math.round(var12 * 0.55F), this.c(MenuKit.withAlpha(16777215, Math.round(14.0F * var8))));
+      }
+
       if (var2.cardBackgroundEnabled()) {
          Smooth.rect(var1, var10, var11, var12, 26, 6, this.c(MenuKit.lerp(201326591, 452984831, var8)));
          if (var9 > 0.01F) {
@@ -781,17 +871,37 @@ public final class HeriumPanelScreen extends Screen {
       }
    }
 
-   private void drawDrawer(GuiGraphics var1, int var2, int var3, int var4, int var5, int var6, int var7) {
-      Smooth.rect(var1, var2, var3, var4, var5, 7, this.c(201326591));
-      Smooth.outline(var1, var2, var3, var4, var5, 7, this.c(452984831));
-      this.text(var1, fit(Theme.label(this.selected.name), "geist-semibold.ttf", var4 - 40, 8.6F), "geist-semibold.ttf", var2 + 10, var3 + 17.0F, 8.6F, -723723);
-      this.text(var1, fit(this.selected.description, "geist-medium.ttf", var4 - 20, 6.4F), "geist-medium.ttf", var2 + 10, var3 + 29.0F, 6.4F, -10724252);
-      float var8 = var2 + var4 - 18;
-      boolean var9 = var6 >= var8 - 4.0F && var6 < var8 + 14.0F && var7 >= var3 + 6 && var7 < var3 + 22;
-      Icons.draw(var1, Icons.Icon.CLOSE, Math.round(var8), var3 + 9, 8, this.c(var9 ? -723723 : -10724252));
-      this.hit("drawerClose", var8 - 4.0F, var3 + 6, 18.0F, 16.0F, null);
-      var1.fill(var2 + 1, var3 + 37, var2 + var4 - 1, var3 + 38, this.c(385875967));
-      this.pane.render(var1, var2 + 10, var3 + 44, var4 - 22, var5 - 50, var6, var7, this.alpha, this.delta);
+   private void drawSideDrawer(GuiGraphics var1, int var2, int var3) {
+      HModule shown = this.drawerModule;
+      if (shown == null || this.drawerW <= 0) {
+         return;
+      }
+
+      float e = easeOut(this.drawerAnim);
+      int x = this.drawerX;
+      int y = this.wy;
+      int w = this.drawerW;
+      int h = this.wh;
+      float prevAlpha = this.localAlpha;
+      this.localAlpha = prevAlpha * e;
+      MenuKit.shadow(var1, x, y, w, h, 8, this.alpha * this.localAlpha);
+      Smooth.rect(var1, x, y, w, h, 8, this.c(0xC40B0C11));
+      var1.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+      int glowR = Math.round(Math.min(220.0F, w * 0.4F));
+      Smooth.glow(var1, x + Math.round(w * 0.5F), y - 26, glowR, this.c(MenuKit.withAlpha(16777215, 26)));
+      Smooth.glow(var1, x + Math.round(w * 0.5F), y + h + 26, glowR, this.c(MenuKit.withAlpha(16777215, 14)));
+      var1.disableScissor();
+      Smooth.rect(var1, x + 1, y + 1, w - 2, 22, 8, this.c(MenuKit.withAlpha(16777215, 10)));
+      Smooth.outline(var1, x, y, w, h, 8, this.c(0x33FFFFFF));
+      this.text(var1, fit(Theme.label(shown.name), "geist-semibold.ttf", w - 52, 9.0F), "geist-semibold.ttf", x + 14, y + 20.0F, 9.0F, -723723);
+      this.text(var1, fit(shown.description, "geist-medium.ttf", w - 34, 6.3F), "geist-medium.ttf", x + 14, y + 33.0F, 6.3F, -10724252);
+      float var8 = x + w - 22;
+      boolean var9 = var2 >= var8 - 6.0F && var2 < var8 + 14.0F && var3 >= y + 6 && var3 < y + 26;
+      Icons.draw(var1, Icons.Icon.CLOSE, Math.round(var8), y + 11, 8, this.c(var9 ? -723723 : -10724252));
+      this.hit("drawerClose", var8 - 6.0F, y + 6, 20.0F, 20.0F, null);
+      var1.fill(x + 1, y + 42, x + w - 1, y + 43, this.c(385875967));
+      this.pane.render(var1, x + 12, y + 50, w - 24, h - 50 - 12, var2, var3, this.alpha * this.localAlpha, this.delta);
+      this.localAlpha = prevAlpha;
    }
 
    private void drawLock(GuiGraphics var1, int var2, int var3, int var4, int var5) {
@@ -832,68 +942,196 @@ public final class HeriumPanelScreen extends Screen {
       this.hit("lockOpen", var15, var12, var20, var11, null);
    }
 
+   private static String styleDescription(String style) {
+      return switch (style) {
+         case "OctoClient" -> "Classic dashboard";
+         case "Purxiy" -> "Purxiy module list";
+         case "Purxiy Screen" -> "Purxiy category screen";
+         case "Herium" -> "Blurred glass panel";
+         case "Corz" -> "Sidebar with themes";
+         default -> "";
+      };
+   }
+
+   private void settingsHit(String kind, float x, float y, float w, float h, Object target) {
+      float top = this.wy + 37.0F;
+      float bottom = this.wy + this.wh - 8.0F;
+      float y0 = Math.max(y, top);
+      float y1 = Math.min(y + h, bottom);
+      if (y1 > y0) {
+         this.hit(kind, x, y0, w, y1 - y0, target);
+      }
+   }
+
+   private void settingsCard(GuiGraphics context, int left, int width, float y, int height) {
+      Smooth.rect(context, left, Math.round(y), width, height, 8, this.c(0x1C0C0D11));
+      Smooth.outline(context, left, Math.round(y), width, height, 8, this.c(0x22FFFFFF));
+   }
+
    private void drawTabSettings(GuiGraphics var1, int var2, int var3) {
       int left = this.wx + 24;
       int right = this.wx + this.ww - 24;
       int width = right - left;
-      int y = this.wy + 30 + 1;
-      this.text(var1, "Settings", "geist-semibold.ttf", left, y + 22.0F, 10.0F, -723723);
-      this.text(var1, fit("RightShift menu and client options", "geist-medium.ttf", width, 6.8F), "geist-medium.ttf", left, y + 35.0F, 6.8F, -7434602);
-      var1.fill(left, y + 43, right, y + 44, this.c(385875967));
-      int cardY = y + 54;
-      int cardH = 118;
-      Smooth.rect(var1, left, cardY, width, cardH, 7, this.c(201326591));
-      Smooth.outline(var1, left, cardY, width, cardH, 7, this.c(452984831));
-      this.text(var1, "RShift Menu", "geist-semibold.ttf", left + 12, cardY + 16.0F, 8.0F, -723723);
-      this.text(var1, "Choose which menu opens when you press Right Shift.", "geist-medium.ttf", left + 12, cardY + 28.0F, 6.4F, -10724252);
+      int areaTop = this.wy + 37;
+      int areaBottom = this.wy + this.wh - 8;
+      this.settingsView = areaBottom - areaTop;
+      this.settingsScroll = MenuKit.approach(this.settingsScroll, this.settingsScrollTarget, 12.0F, this.delta);
+      int accent = Theme.accent();
+      var1.enableScissor(left - 4, areaTop, right + 4, areaBottom);
+      float y = areaTop + 6 - this.settingsScroll;
+      this.text(var1, "Settings", "geist-semibold.ttf", left, y + 14.0F, 11.0F, -723723);
+      this.text(var1, fit("RightShift menu, colors and client options", "geist-medium.ttf", width, 6.6F), "geist-medium.ttf", left, y + 28.0F, 6.6F, -7434602);
+      var1.fill(left, Math.round(y + 38), right, Math.round(y + 39), this.c(385875967));
+      y += 48.0F;
+
+      // Menu style picker
       String current = ClientSettings.rshiftMenuStyle();
-      String[] styles = ClientSettings.RSHIFT_MENU_STYLES.toArray(new String[0]);
+      List<String> styles = ClientSettings.RSHIFT_MENU_STYLES;
+      int cols = 2;
       int gap = 6;
-      int bw = Math.max(70, (width - 24 - gap * 2) / 3);
-      int bh = 24;
-      int bx0 = left + 12;
-      int by0 = cardY + 42;
-      for (int i = 0; i < styles.length; i++) {
-         int bx = bx0 + (i % 3) * (bw + gap);
-         int by = by0 + (i / 3) * (bh + 6);
-         boolean selected = styles[i].equals(current);
-         boolean hover = var2 >= bx && var2 < bx + bw && var3 >= by && var3 < by + bh;
-         Smooth.rect(var1, bx, by, bw, bh, 6, this.c(selected ? Theme.accent() : (hover ? MenuKit.withAlpha(16777215, 22) : MenuKit.withAlpha(16777215, 10))));
-         Smooth.outline(var1, bx, by, bw, bh, 6, this.c(selected ? 0xFFD6C7FF : 0x338B5CF6));
-         this.text(var1, styles[i], "geist-semibold.ttf", bx + 10, by + 15.0F, 6.8F, selected ? -15856112 : (hover ? -723723 : -4012338));
-         this.hit("styleOpt", bx, by, bw, bh, styles[i]);
+      int optW = (width - 24 - gap) / cols;
+      int optH = 38;
+      int optionRows = (styles.size() + cols - 1) / cols;
+      int styleCardH = 46 + optionRows * (optH + gap) - gap + 12;
+      this.settingsCard(var1, left, width, y, styleCardH);
+      this.text(var1, "Menu Style", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
+      this.text(var1, "Choose which menu opens when you press Right Shift.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+      int gridX = left + 12;
+      int gridY = Math.round(y + 40.0F);
+      for (int i = 0; i < styles.size(); i++) {
+         String name = styles.get(i);
+         int bx = gridX + i % cols * (optW + gap);
+         int by = gridY + i / cols * (optH + gap);
+         boolean selected = name.equals(current);
+         boolean inside = var3 >= areaTop && var3 < areaBottom;
+         boolean hover = inside && var2 >= bx && var2 < bx + optW && var3 >= by && var3 < by + optH;
+         float hv = this.anim("styleHover", name, hover, 12.0F);
+         float sel = this.anim("styleSel", name, selected, 12.0F);
+         Smooth.rect(var1, bx, by, optW, optH, 7, this.c(MenuKit.lerp(MenuKit.lerp(0x14FFFFFF, 0x2AFFFFFF, hv), MenuKit.withAlpha(accent, 46), sel)));
+         Smooth.outline(var1, bx, by, optW, optH, 7, this.c(MenuKit.lerp(MenuKit.lerp(0x22FFFFFF, 0x40FFFFFF, hv), MenuKit.withAlpha(accent, 190), sel)));
+         Smooth.rect(var1, bx + 2, by + 8, 3, optH - 16, 2, this.c(MenuKit.withAlpha(accent, Math.round(255.0F * sel))));
+         this.text(var1, name, "geist-semibold.ttf", bx + 12, by + 16.0F, 7.4F, MenuKit.lerp(-4012338, -723723, Math.max(hv, sel)));
+         this.text(var1, styleDescription(name), "geist-medium.ttf", bx + 12, by + 28.0F, 5.9F, -10724252);
+         if (sel > 0.01F) {
+            Smooth.circle(var1, bx + optW - 13, by + 13, 3, this.c(MenuKit.withAlpha(accent, Math.round(255.0F * sel))));
+         }
+
+         this.settingsHit("styleOpt", bx, by, optW, optH, name);
       }
 
-      int card2Y = cardY + cardH + 10;
-      Smooth.rect(var1, left, card2Y, width, 78, 7, this.c(201326591));
-      Smooth.outline(var1, left, card2Y, width, 78, 7, this.c(452984831));
-      this.text(var1, "Menu Size", "geist-semibold.ttf", left + 12, card2Y + 16.0F, 8.0F, -723723);
-      this.text(var1, "How big the RightShift menu is in every menu style.", "geist-medium.ttf", left + 12, card2Y + 28.0F, 6.4F, -10724252);
-      int minusX = left + 12;
-      int plusX = minusX + 28 + 72;
-      int sizeY = card2Y + 40;
-      boolean minusHover = var2 >= minusX && var2 < minusX + 24 && var3 >= sizeY && var3 < sizeY + 22;
-      boolean plusHover = var2 >= plusX && var2 < plusX + 24 && var3 >= sizeY && var3 < sizeY + 22;
-      Smooth.rect(var1, minusX, sizeY, 24, 22, 6, this.c(minusHover ? MenuKit.withAlpha(16777215, 28) : MenuKit.withAlpha(16777215, 12)));
-      Smooth.rect(var1, plusX, sizeY, 24, 22, 6, this.c(plusHover ? MenuKit.withAlpha(16777215, 28) : MenuKit.withAlpha(16777215, 12)));
-      Smooth.outline(var1, minusX, sizeY, 24, 22, 6, this.c(0x338B5CF6));
-      Smooth.outline(var1, plusX, sizeY, 24, 22, 6, this.c(0x338B5CF6));
-      this.text(var1, "-", "geist-semibold.ttf", minusX + 10, sizeY + 15.0F, 7.5F, -723723);
-      this.text(var1, "+", "geist-semibold.ttf", plusX + 9, sizeY + 15.0F, 7.5F, -723723);
-      this.text(var1, Math.round(ClientSettings.rshiftMenuSize() * 100.0F) + "%", "geist-medium.ttf", minusX + 34, sizeY + 15.0F, 6.8F, -723723);
-      this.hit("sizeMinus", minusX, sizeY, 24, 22, null);
-      this.hit("sizePlus", plusX, sizeY, 24, 22, null);
+      y += styleCardH + 10.0F;
 
-      int card3Y = card2Y + 88;
-      Smooth.rect(var1, left, card3Y, width, 76, 7, this.c(201326591));
-      Smooth.outline(var1, left, card3Y, width, 76, 7, this.c(452984831));
-      this.text(var1, "Client Settings", "geist-semibold.ttf", left + 12, card3Y + 16.0F, 8.0F, -723723);
-      this.text(var1, "Open the full OctoClient settings page.", "geist-medium.ttf", left + 12, card3Y + 28.0F, 6.4F, -10724252);
-      boolean hover = var2 >= left + 12 && var2 < left + 12 + 150 && var3 >= card3Y + 40 && var3 < card3Y + 62;
-      Smooth.rect(var1, left + 12, card3Y + 40, 150, 22, 6, this.c(hover ? MenuKit.withAlpha(Theme.accent(), 90) : MenuKit.withAlpha(16777215, 12)));
-      Smooth.outline(var1, left + 12, card3Y + 40, 150, 22, 6, this.c(0x338B5CF6));
-      this.text(var1, "Open Settings", "geist-semibold.ttf", left + 22, card3Y + 54.0F, 6.8F, -723723);
-      this.hit("openSettings", left + 12, card3Y + 40, 150, 22, null);
+      // Menu accent color
+      int[] palette = new int[]{0xFF8B5CF6, 0xFF3B82F6, 0xFF22C55E, 0xFFEC4899, 0xFFEF4444, 0xFFF59E0B, 0xFF06B6D4, 0xFFE2E8F0};
+      int colorCardH = 74;
+      this.settingsCard(var1, left, width, y, colorCardH);
+      this.text(var1, "Menu Color", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
+      String hex = String.format("#%06X", ClientSettings.accentRgb() & 0xFFFFFF);
+      this.text(var1, "Accent color of the Herium menu  ·  " + hex, "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+      int sw = 20;
+      int swGap = 8;
+      int swX = left + 12;
+      int swY = Math.round(y + 40.0F);
+      for (int i = 0; i < palette.length; i++) {
+         int color = palette[i];
+         int sx = swX + i * (sw + swGap);
+         boolean selected = (ClientSettings.accentRgb() & 0xFFFFFF) == (color & 0xFFFFFF);
+         boolean inside = var3 >= areaTop && var3 < areaBottom;
+         boolean hover = inside && var2 >= sx && var2 < sx + sw && var3 >= swY && var3 < swY + sw;
+         float hv = this.anim("colorHover", color, hover, 12.0F);
+         float sel = this.anim("colorSel", color, selected, 12.0F);
+         if (hv > 0.01F) {
+            Smooth.glow(var1, sx + sw / 2, swY + sw / 2, Math.round(sw * (0.8F + 0.25F * hv)), this.c(MenuKit.withAlpha(color, Math.round(70.0F * hv))));
+         }
+
+         Smooth.rect(var1, sx, swY, sw, sw, 6, this.c(color));
+         Smooth.outline(var1, sx - 1, swY - 1, sw + 2, sw + 2, 7, this.c(MenuKit.lerp(0x33FFFFFF, -1, sel)));
+         this.settingsHit("accentOpt", sx, swY, sw, sw, color);
+      }
+
+      y += colorCardH + 10.0F;
+
+      // Menu size
+      int sizeCardH = 66;
+      this.settingsCard(var1, left, width, y, sizeCardH);
+      this.text(var1, "Menu Size", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
+      this.text(var1, "How big the RightShift menu is in every menu style.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+      int stepW = 26;
+      int stepH = 22;
+      int sizeY = Math.round(y + 38.0F);
+      int minusX = left + 12;
+      int plusX = minusX + stepW + 76;
+      boolean inSize = var3 >= areaTop && var3 < areaBottom;
+      boolean minusHover = inSize && var2 >= minusX && var2 < minusX + stepW && var3 >= sizeY && var3 < sizeY + stepH;
+      boolean plusHover = inSize && var2 >= plusX && var2 < plusX + stepW && var3 >= sizeY && var3 < sizeY + stepH;
+      float mh = this.anim("sizeHover", "m", minusHover, 12.0F);
+      float ph = this.anim("sizeHover", "p", plusHover, 12.0F);
+      Smooth.rect(var1, minusX, sizeY, stepW, stepH, 6, this.c(MenuKit.lerp(0x16FFFFFF, 0x32FFFFFF, mh)));
+      Smooth.rect(var1, plusX, sizeY, stepW, stepH, 6, this.c(MenuKit.lerp(0x16FFFFFF, 0x32FFFFFF, ph)));
+      Smooth.outline(var1, minusX, sizeY, stepW, stepH, 6, this.c(MenuKit.withAlpha(accent, 60)));
+      Smooth.outline(var1, plusX, sizeY, stepW, stepH, 6, this.c(MenuKit.withAlpha(accent, 60)));
+      this.text(var1, "-", "geist-semibold.ttf", minusX + 11.0F, sizeY + 15.0F, 8.0F, MenuKit.lerp(-7434602, -723723, mh));
+      this.text(var1, "+", "geist-semibold.ttf", plusX + 10.0F, sizeY + 15.0F, 8.0F, MenuKit.lerp(-7434602, -723723, ph));
+      String pct = Math.round(ClientSettings.rshiftMenuSize() * 100.0F) + "%";
+      float pctW = width(pct, "geist-semibold.ttf", 7.4F);
+      this.text(var1, pct, "geist-semibold.ttf", (minusX + stepW + plusX - pctW) / 2.0F, sizeY + 15.0F, 7.4F, -723723);
+      this.settingsHit("sizeMinus", minusX, sizeY, stepW, stepH, null);
+      this.settingsHit("sizePlus", plusX, sizeY, stepW, stepH, null);
+
+      y += sizeCardH + 10.0F;
+
+      // Client settings stay in this menu
+      int csCardH = 66;
+      this.settingsCard(var1, left, width, y, csCardH);
+      this.text(var1, "Client Settings", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
+      this.text(var1, "Open every client option inside this menu.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+      int btnW = 150;
+      int btnH = 22;
+      int btnX = left + 12;
+      int btnY = Math.round(y + 38.0F);
+      boolean btnInside = var3 >= areaTop && var3 < areaBottom;
+      boolean btnHover = btnInside && var2 >= btnX && var2 < btnX + btnW && var3 >= btnY && var3 < btnY + btnH;
+      float bh = this.anim("settingsHover", "client", btnHover, 12.0F);
+      Smooth.rect(var1, btnX, btnY, btnW, btnH, 6, this.c(MenuKit.lerp(0x18FFFFFF, MenuKit.withAlpha(accent, 90), bh)));
+      Smooth.outline(var1, btnX, btnY, btnW, btnH, 6, this.c(MenuKit.lerp(0x24FFFFFF, MenuKit.withAlpha(accent, 200), bh)));
+      this.text(var1, "Open in Herium", "geist-semibold.ttf", btnX + 10, btnY + 14.0F, 6.8F, MenuKit.lerp(-4012338, -723723, bh));
+      this.settingsHit("openSettings", btnX, btnY, btnW, btnH, null);
+
+      y += csCardH + 8.0F;
+      var1.disableScissor();
+      this.settingsContent = y - areaTop + this.settingsScroll;
+      float maxScroll = Math.max(0.0F, this.settingsContent - this.settingsView);
+      this.settingsScrollTarget = Math.max(0.0F, Math.min(this.settingsScrollTarget, maxScroll));
+      if (maxScroll > 1.0F) {
+         float track = this.settingsView - 4.0F;
+         float thumb = Math.max(20.0F, track * this.settingsView / this.settingsContent);
+         float thumbY = areaTop + 2.0F + (track - thumb) * (this.settingsScroll / maxScroll);
+         Smooth.rect(var1, right + 3, Math.round(thumbY), 2, Math.round(thumb), 1, this.c(989855743));
+      }
+   }
+
+   private void openClientSettings() {
+      HModule target = null;
+      for (HModule item : HeriumModules.all()) {
+         if ("Client Settings".equals(item.name)) {
+            target = item;
+            break;
+         }
+      }
+
+      if (target == null) {
+         this.switchTab(HeriumPanelScreen.Tab.SETTINGS);
+         return;
+      }
+
+      tab = HeriumPanelScreen.Tab.MODULES;
+      category = target.category;
+      this.search = "";
+      this.selected = target;
+      this.pane.show(target);
+      this.scrollTarget = 0.0F;
+      this.scroll = 0.0F;
+      UiSounds.click();
    }
 
    private void openPurxiyHudEditor() {
@@ -1005,8 +1243,17 @@ public final class HeriumPanelScreen extends Screen {
             break;
          case "openSettings":
             this.pane.commit();
-            OctoMenuState.openSettings();
-            Minecraft.getInstance().setScreenAndShow(new OctoMenuScreen(this.parent));
+            this.openClientSettings();
+            break;
+         case "accentOpt":
+            int pickedColor = (Integer)var10.target();
+            dev.octoclient.module.setting.ColorSetting accentTheme = ClientSettings.accentThemeSetting();
+            if (accentTheme != null) {
+               accentTheme.setRgba((pickedColor >> 16) & 0xFF, (pickedColor >> 8) & 0xFF, pickedColor & 0xFF, 255);
+               ConfigManager.save();
+            }
+
+            UiSounds.click();
             break;
          case "cosKind":
             this.cosmeticFilter = (CosmeticKind)var10.target();
@@ -1062,6 +1309,10 @@ public final class HeriumPanelScreen extends Screen {
       if (var2 == 2) {
          this.binding = var1.bindable() ? var1 : null;
          UiSounds.click();
+      } else if ("Client Settings".equals(var1.name)) {
+         this.selected = this.selected == var1 ? null : var1;
+         this.pane.show(this.selected);
+         UiSounds.click();
       } else if (var2 != 1 && !MenuKit.opensMenu(var1)) {
          var1.toggle();
          MenuKit.touch(var1);
@@ -1102,6 +1353,11 @@ public final class HeriumPanelScreen extends Screen {
       boolean var9 = InputConstants.isKeyDown(this.minecraft.getWindow(), 341) || InputConstants.isKeyDown(this.minecraft.getWindow(), 345);
       boolean var10 = InputConstants.isKeyDown(this.minecraft.getWindow(), 340);
       if ((tab != HeriumPanelScreen.Tab.MODULES || this.selected != null) && this.pane.scroll(var1 /= this.z, var3 /= this.z, var7, var9, var10)) {
+         return true;
+      }
+
+      if (tab != HeriumPanelScreen.Tab.MODULES) {
+         this.settingsScrollTarget = Math.max(0.0F, this.settingsScrollTarget - (float)var7 * 26.0F);
          return true;
       }
 

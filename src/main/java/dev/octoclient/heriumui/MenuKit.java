@@ -183,12 +183,12 @@ final class MenuKit {
    }
 
    static void background(GuiGraphics context, Minecraft client, int width, int height, float alpha, boolean blur) {
-      if (blur && !dev.octoclient.perf.PerfGuard.lowPower()) {
+      if (blur) {
          context.blurBeforeThisStratum();
       }
 
-      int shade = Math.round(255.0F * 45.0F / 100.0F * alpha);
-      context.fill(0, 0, width, height, withAlpha(526861, shade));
+      int shade = Math.round(255.0F * 30.0F / 100.0F * alpha);
+      context.fill(0, 0, width, height, withAlpha(723984, shade));
    }
 
    static Icons.Icon icon(HCategory category) {
@@ -220,9 +220,6 @@ final class MenuKit {
    }
 
    static String keyName(int key) {
-      if (dev.octoclient.util.KeyState.isMouseKey(key)) {
-         return dev.octoclient.util.KeyState.mouseName(key);
-      }
       return key < 0 ? "None" : Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
    }
 

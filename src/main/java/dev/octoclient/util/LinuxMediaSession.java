@@ -142,7 +142,8 @@ final class LinuxMediaSession {
    private static String sourceOf(String player, String url) {
       String link = url.toLowerCase(Locale.ROOT);
       String name = player.toLowerCase(Locale.ROOT);
-      if (link.contains("spotify") || name.contains("spotify")) {
+      // Spotube plays Spotify tracks and reports itself as "spotube" with a YouTube stream URL, so check the player name first.
+      if (link.contains("spotify") || name.contains("spotify") || name.contains("spotube")) {
          return "spotify";
       } else if (link.contains("youtube") || link.contains("youtu.be")) {
          return "youtube";

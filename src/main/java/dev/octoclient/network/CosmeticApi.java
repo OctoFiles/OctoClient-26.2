@@ -84,7 +84,7 @@ public final class CosmeticApi {
             if (now - lastPollAt >= interval) {
                lastPollAt = now;
                List<UUID> missing = new ArrayList<>();
-               long staleAfter = Math.max(interval, 10000L);
+               long staleAfter = Math.max(interval, 60000L);
 
                for (AbstractClientPlayer player : client.level.players()) {
                   UUID id = player.getUUID();

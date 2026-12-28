@@ -1,7 +1,5 @@
 package dev.octoclient.module.utility;
 
-import dev.octoclient.util.KeyState;
-
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.KeybindSetting;
@@ -31,7 +29,7 @@ public class Emotes extends Module implements Module.Tickable {
    @Override
    public void onTick(Minecraft client) {
       if (client.gui.screen() == null && client.player != null && this.playKey.getKeyCode() != 0) {
-         boolean down = KeyState.isDown(this.playKey.getKeyCode());
+         boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), this.playKey.getKeyCode());
          if (down && !this.wasDown) {
             this.startedAt = System.currentTimeMillis();
          }

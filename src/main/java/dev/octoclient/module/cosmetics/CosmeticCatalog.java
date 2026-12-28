@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.octoclient.config.ExternalCosmetics;
 import dev.octoclient.render.AnimatedCapeTextures;
+import dev.octoclient.render.CatalogAnimatedTextures;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -279,6 +280,10 @@ public final class CosmeticCatalog {
                continue;
             }
 
+            if ("SPRAY".equals(type)) {
+               continue;
+            }
+
             CosmeticCatalog.Entry entry = new CosmeticCatalog.Entry(
                type,
                item.get("id").getAsInt(),
@@ -451,6 +456,11 @@ public final class CosmeticCatalog {
          Identifier animated = AnimatedCapeTextures.catalogTextureId(this.texturePath);
          if (animated != null) {
             return animated;
+         }
+
+         Identifier catalogAnim = CatalogAnimatedTextures.textureId(this.texturePath);
+         if (catalogAnim != null) {
+            return catalogAnim;
          }
 
          Identifier external = ExternalCosmetics.textureId(this.texturePath);

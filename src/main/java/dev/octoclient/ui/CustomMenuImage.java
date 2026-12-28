@@ -283,7 +283,9 @@ public final class CustomMenuImage {
       }
 
       if (cached != null && cached.path.equals(path) && cached.stamp == stamp) {
-         return new Loaded(cached.id, cached.width, cached.height, cached.path, cached.stamp, now);
+         Loaded refreshed = new Loaded(cached.id, cached.width, cached.height, cached.path, cached.stamp, now);
+         CACHE.put(key, refreshed);
+         return refreshed;
       }
 
       if (cached != null) {

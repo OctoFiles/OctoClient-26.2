@@ -1,7 +1,5 @@
 package dev.octoclient.module.utility;
 
-import dev.octoclient.util.KeyState;
-
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.KeybindSetting;
@@ -28,7 +26,7 @@ public class ScreenshotModule extends Module implements Module.Tickable {
    @Override
    public void onTick(Minecraft client) {
       if (client.gui.screen() == null && client.player != null && this.screenshotKey.getKeyCode() != 0) {
-         boolean down = KeyState.isDown(this.screenshotKey.getKeyCode());
+         boolean down = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), this.screenshotKey.getKeyCode());
          if (down && !this.wasDown) {
             Path folder = this.screenshotDirectory();
 

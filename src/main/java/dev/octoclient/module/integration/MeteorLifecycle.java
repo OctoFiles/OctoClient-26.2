@@ -388,6 +388,14 @@ public final class MeteorLifecycle {
                + " skipped"
          );
       try {
+         JoruAdapter.install();
+      } catch (Throwable varJoru) {
+      }
+      try {
+         dev.octoclient.heriumui.HeriumModules.invalidate();
+      } catch (Throwable varHerium) {
+      }
+      try {
          Class.forName("dev.purxiy.gui.menu.OctoBridge").getMethod("rescan").invoke(null);
       } catch (Throwable var13) {
       }

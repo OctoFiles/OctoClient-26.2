@@ -1,7 +1,5 @@
 package dev.octoclient.module.hud;
 
-import dev.octoclient.util.KeyState;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -75,7 +73,7 @@ public class Waypoints extends HudModule implements Module.Tickable, Module.Worl
    public void onTick(Minecraft client) {
       boolean canInput = client.player != null && client.level != null && client.gui.screen() == null;
       int key = this.createKey.getKeyCode();
-      boolean down = canInput && key != 0 && KeyState.isDown(key);
+      boolean down = canInput && key != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
       if (down && !this.createKeyWasDown) {
          this.createWaypoint();
       }

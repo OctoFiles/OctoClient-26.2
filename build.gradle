@@ -31,7 +31,8 @@ def tgt = { String key ->
 if (mcTarget == '26.2') {
 	logger.warn("mc_target=26.2 is kept for reference only: the sources now target 26.3 APIs.")
 }
-
+
+
 // Only the default target keeps the plain file name; other releases get a suffix so
 // both artifacts can sit in build/libs side by side.
 version = project.mod_version + (mcTarget == '26.2' ? '' : "+mc${mcTarget}")
@@ -124,6 +125,7 @@ def composeCompileJars = fileTree(composeCompileDir) {
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${mcTarget}"
+	compileOnly fileTree(dir: "libs", include: ["*.jar"])
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
 	// Fabric API. This is technically optional, but you probably want it anyway.

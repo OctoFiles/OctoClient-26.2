@@ -30,7 +30,6 @@ import dev.octoclient.module.hud.PerformanceOverlay;
 import dev.octoclient.module.integration.MeteorLifecycle;
 import dev.octoclient.module.port.PurxiyModules;
 import dev.octoclient.module.render.CustomHitboxes;
-import dev.octoclient.module.render.TotemPopCharm;
 import dev.octoclient.module.render.MotionBlur;
 import dev.octoclient.module.secret.SecretTabUnlock;
 import dev.octoclient.module.settings.ClientSettings;
@@ -45,8 +44,10 @@ import dev.octoclient.network.LauncherBridge;
 import dev.octoclient.network.MobileCompanionServer;
 import dev.octoclient.network.PingFeature;
 import dev.octoclient.perf.FrametimeRecorder;
+import dev.octoclient.perf.MenuPerformance;
 import dev.octoclient.perf.PerfCommands;
 import dev.octoclient.render.AnimatedCapeTextures;
+import dev.octoclient.render.CatalogAnimatedTextures;
 import dev.octoclient.render.CosmeticLayers;
 import dev.octoclient.util.ClickCounter;
 import dev.octoclient.util.FpsCounter;
@@ -77,7 +78,7 @@ import org.polyfrost.oneconfig.api.ui.v1.page.OneConfigPages;
 public class OctoClient implements ClientModInitializer {
    public static final String MOD_ID = "octoclient";
    public static final Category KEYS = Category.register(Identifier.fromNamespaceAndPath("octoclient", "main"));
-   public static final String VERSION = "1.0.0";
+   public static final String VERSION = "1.0.4";
    private KeyMapping cosmeticsKey;
    private KeyMapping hudEditorKey;
    private KeyMapping freeLookResetKey;
@@ -163,9 +164,6 @@ public class OctoClient implements ClientModInitializer {
       if (ModuleManager.get().byName("Custom Hitboxes").isEmpty()) {
          ModuleManager.get().register(new CustomHitboxes());
       }
-      if (ModuleManager.get().byName("Totem Pop Charm").isEmpty()) {
-         ModuleManager.get().register(new TotemPopCharm());
-      }
       hideBundledModsInModMenu();
       ConfigManager.load();
 
@@ -216,6 +214,7 @@ public class OctoClient implements ClientModInitializer {
       PingFeature.initialize();
       TargetTracker.get().init();
       AnimatedCapeTextures.initialize();
+      CatalogAnimatedTextures.initialize();
       CosmeticLayers.register();
       this.registerKeys();
       this.registerHud();
@@ -225,7 +224,7 @@ public class OctoClient implements ClientModInitializer {
       PerfCommands.register();
       ModuleManager.get().byName("Chat Suffix", ChatSuffix.class).ifPresent(ChatSuffix::init);
       ModuleManager.get().byName("Auto GG", AutoGG.class).ifPresent(AutoGG::init);
-      System.out.println("[OctoClient] v1.0.0 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
+      System.out.println("[OctoClient] v1.0.4 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
       if (DEV_CLICK != null) {
          System.out.println("[OctoClient] dev click configured: " + DEV_CLICK);
       }
@@ -797,6 +796,7 @@ public class OctoClient implements ClientModInitializer {
                   ModuleManager.get().byName("Fullbright").ifPresent(m -> m.setEnabled(!m.isEnabled()));
                }
 
+               MenuPerformance.tick(client);
                ClientSettings.syncModuleStyle();
                ClientSettings.syncGlobalRadius();
                ClientSettings.syncGlobalColor();

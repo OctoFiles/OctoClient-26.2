@@ -28,6 +28,7 @@ final class HeriumPane {
    private static final float RESET_BUTTON_H = 18.0F;
    private final List<Hit> hits = new ArrayList<>();
    private HModule module;
+   private java.util.function.Predicate<Setting<?>> filter;
    private float scroll;
    private float scrollTarget;
    private float content;
@@ -45,6 +46,11 @@ final class HeriumPane {
    private long swallowUntil;
 
    void show(HModule module) {
+      this.show(module, null);
+   }
+
+   void show(HModule module, java.util.function.Predicate<Setting<?>> filter) {
+      this.filter = filter;
       if (this.module != module) {
          this.module = module;
          this.scroll = 0.0F;
@@ -98,7 +104,7 @@ final class HeriumPane {
 
       List<Setting<?>> settings = new ArrayList<>();
       for (Setting<?> setting : this.module.settings()) {
-         if (setting != null) {
+         if (setting != null && (this.filter == null || this.filter.test(setting))) {
             settings.add(setting);
          }
       }

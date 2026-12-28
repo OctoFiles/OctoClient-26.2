@@ -4,6 +4,7 @@ import dev.octoclient.integration.oneconfig.MenuTabsKt;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.ModuleCategory;
 import dev.octoclient.module.ModuleManager;
+import dev.octoclient.module.integration.JoruAdapter;
 import dev.octoclient.module.port.PurxiyModules;
 import dev.octoclient.module.secret.SecretTabUnlock;
 import java.util.ArrayList;
@@ -59,6 +60,15 @@ public final class HeriumModules {
    }
 
    private static HCategory catOf(Module module) {
+      if (module instanceof JoruAdapter) {
+         return switch (MenuTabsKt.tabOf(module).getTitle()) {
+            case "Combat" -> HCategory.COMBAT;
+            case "Visuals" -> HCategory.RENDER;
+            case "World" -> HCategory.WORLD;
+            case "Player" -> HCategory.PLAYER;
+            default -> HCategory.UTILITY;
+         };
+      }
       ModuleCategory category = module.getCategory();
       if (category == ModuleCategory.RENDER) {
          return HCategory.RENDER;

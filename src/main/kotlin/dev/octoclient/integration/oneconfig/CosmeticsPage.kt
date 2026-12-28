@@ -302,9 +302,7 @@ private fun CosmeticCard(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable {
-                        net.minecraft.client.Minecraft.getInstance().setScreenAndShow(
-                            dev.octoclient.ui.DashboardScreen.forModule(module.name)
-                        )
+                        dev.octoclient.integration.oneconfig.OctoOneConfigUi.openModuleSettings(module.name)
                     }
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             )

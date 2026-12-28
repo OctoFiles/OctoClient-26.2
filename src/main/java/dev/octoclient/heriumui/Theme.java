@@ -1,6 +1,8 @@
 package dev.octoclient.heriumui;
 
-/** Herium look values: one purple accent, dark window, no rainbow cycling. */
+import dev.octoclient.module.settings.ClientSettings;
+
+/** Herium look values: accent from the client Accent Color, dark window, no rainbow cycling. */
 final class Theme {
    private static final int ACCENT = 0xFF8B5CF6;
    private static final float ANIMATION = 1.0F;
@@ -9,11 +11,15 @@ final class Theme {
    }
 
    static int accent() {
-      return ACCENT;
+      try {
+         return 0xFF000000 | ClientSettings.accentRgb() & 0xFFFFFF;
+      } catch (Throwable ignored) {
+         return ACCENT;
+      }
    }
 
    static int accent(double offset) {
-      return ACCENT;
+      return accent();
    }
 
    static boolean liquidGlass() {

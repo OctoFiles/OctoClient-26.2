@@ -51,6 +51,7 @@ final class WingModelRenderer {
          24.016F,
          -1.0F,
          1.0F,
+         -1.0F,
          true,
          design.scale(),
          design.offsetX(),
@@ -61,7 +62,8 @@ final class WingModelRenderer {
          pose,
          collector,
          light,
-         animationTime
+         animationTime,
+         true
       );
    }
 
@@ -96,6 +98,7 @@ final class WingModelRenderer {
          24.016F,
          -1.0F,
          1.0F,
+         "armorRightArm".equals(attachmentBone) ? 1.0F : -1.0F,
          false,
          design.scale(),
          0.0F,
@@ -106,7 +109,8 @@ final class WingModelRenderer {
          pose,
          collector,
          light,
-         animationTime
+         animationTime,
+         false
       );
    }
 
@@ -120,6 +124,7 @@ final class WingModelRenderer {
          24.016F,
          -1.0F,
          1.0F,
+         -1.0F,
          false,
          design.scale(),
          design.offsetX(),
@@ -130,7 +135,8 @@ final class WingModelRenderer {
          pose,
          collector,
          light,
-         animationTime
+         animationTime,
+         false
       );
    }
 
@@ -159,6 +165,7 @@ final class WingModelRenderer {
          yOrigin,
          yDirection,
          zDirection,
+         -1.0F,
          emissive,
          1.0F,
          0.0F,
@@ -169,7 +176,8 @@ final class WingModelRenderer {
          pose,
          collector,
          light,
-         animationTime
+         animationTime,
+         false
       );
    }
 
@@ -182,6 +190,7 @@ final class WingModelRenderer {
       float yOrigin,
       float yDirection,
       float zDirection,
+      float xDirection,
       boolean emissive,
       float scale,
       float offsetX,
@@ -192,7 +201,8 @@ final class WingModelRenderer {
       PoseStack pose,
       SubmitNodeCollector collector,
       int light,
-      float animationTime
+      float animationTime,
+      boolean pinToBody
    ) {
       WingModelRenderer.Model model = MODELS.computeIfAbsent(key, ignored -> load(key, geometryResource, animationResource, bodyBone));
       Map<String, WingModelRenderer.Bone> byName = new HashMap<>();
@@ -216,11 +226,38 @@ final class WingModelRenderer {
                      yOrigin,
                      yDirection,
                      zDirection,
+                     xDirection,
                      attachment == null ? 0.0F : attachment.x,
                      attachment == null ? 0.0F : attachment.y,
                      attachment == null ? 0.0F : attachment.z
                   )
                );
+            }
+         }
+      }
+
+      if (pinToBody && !quads.isEmpty()) {
+         float inner = 0.0F;
+         boolean found = false;
+
+         for (WingModelRenderer.Quad quad : quads) {
+            for (Vector3f corner : quad.positions()) {
+               if (!found || Math.abs(corner.x) < Math.abs(inner)) {
+                  inner = corner.x;
+                  found = true;
+               }
+            }
+         }
+
+         float target = 3.75F / 16.0F;
+         float absInner = Math.abs(inner);
+         if (found && absInner > target) {
+            float shift = Math.signum(inner) * (absInner - target);
+
+            for (WingModelRenderer.Quad quad : quads) {
+               for (Vector3f corner : quad.positions()) {
+                  corner.x -= shift;
+               }
             }
          }
       }
@@ -647,7 +684,15 @@ final class WingModelRenderer {
    }
 
    private static WingModelRenderer.Quad createQuad(
-      WingModelRenderer.Plane plane, Matrix4f transform, float yOrigin, float yDirection, float zDirection, float anchorX, float anchorY, float anchorZ
+      WingModelRenderer.Plane plane,
+      Matrix4f transform,
+      float yOrigin,
+      float yDirection,
+      float zDirection,
+      float xDirection,
+      float anchorX,
+      float anchorY,
+      float anchorZ
    ) {
       float x = plane.origin()[0];
       float y = plane.origin()[1];
@@ -689,40 +734,40 @@ final class WingModelRenderer {
 
       Vector3f[] positions = switch (faceKey) {
          case "east" -> new Vector3f[]{
-         point(transform, maxX, maxY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, minY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, minY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, maxY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ)
+         point(transform, maxX, maxY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, minY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, minY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, maxY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ)
       };
          case "west" -> new Vector3f[]{
-         point(transform, minX, maxY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, minY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, minY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, maxY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ)
+         point(transform, minX, maxY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, minY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, minY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, maxY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ)
       };
          case "up" -> new Vector3f[]{
-         point(transform, minX, maxY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, maxY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, maxY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, maxY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ)
+         point(transform, minX, maxY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, maxY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, maxY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, maxY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ)
       };
          case "down" -> new Vector3f[]{
-         point(transform, minX, minY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, minY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, minY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, minY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ)
+         point(transform, minX, minY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, minY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, minY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, minY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ)
       };
          case "south" -> new Vector3f[]{
-         point(transform, maxX, maxY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, minY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, minY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, maxY, maxZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ)
+         point(transform, maxX, maxY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, minY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, minY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, maxY, maxZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ)
       };
          default -> new Vector3f[]{
-         point(transform, minX, maxY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, minX, minY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, minY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ),
-         point(transform, maxX, maxY, minZ, yOrigin, yDirection, zDirection, anchorX, anchorY, anchorZ)
+         point(transform, minX, maxY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, minX, minY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, minY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ),
+         point(transform, maxX, maxY, minZ, yOrigin, yDirection, zDirection, xDirection, anchorX, anchorY, anchorZ)
       };
       };
       float u0 = plane.u();
@@ -737,7 +782,7 @@ final class WingModelRenderer {
       Vector3f normal = new Vector3f(b).sub(a).cross(new Vector3f(c).sub(a)).normalize();
       Vector3f expectedNormal = faceNormal(plane.face());
       transform.transformDirection(expectedNormal);
-      expectedNormal.set(-expectedNormal.x, expectedNormal.y * yDirection, expectedNormal.z * zDirection).normalize();
+      expectedNormal.set(expectedNormal.x * xDirection, expectedNormal.y * yDirection, expectedNormal.z * zDirection).normalize();
       if (normal.dot(expectedNormal) < 0.0F) {
          swap(positions, 1, 3);
          swap(us, 1, 3);
@@ -761,10 +806,22 @@ final class WingModelRenderer {
    }
 
    private static Vector3f point(
-      Matrix4f transform, float x, float y, float z, float yOrigin, float yDirection, float zDirection, float anchorX, float anchorY, float anchorZ
+      Matrix4f transform,
+      float x,
+      float y,
+      float z,
+      float yOrigin,
+      float yDirection,
+      float zDirection,
+      float xDirection,
+      float anchorX,
+      float anchorY,
+      float anchorZ
    ) {
       Vector3f point = transform.transformPosition(x, y, z, new Vector3f());
-      return new Vector3f((-point.x - anchorX) / 16.0F, ((point.y - yOrigin) * yDirection - anchorY) / 16.0F, (point.z * zDirection - anchorZ) / 16.0F);
+      return new Vector3f(
+         (point.x * xDirection - anchorX) / 16.0F, ((point.y - yOrigin) * yDirection - anchorY) / 16.0F, (point.z * zDirection - anchorZ) / 16.0F
+      );
    }
 
    private static void emit(VertexConsumer vertices, Pose pose, int light, WingModelRenderer.Quad quad, float vOffset, float vScale) {

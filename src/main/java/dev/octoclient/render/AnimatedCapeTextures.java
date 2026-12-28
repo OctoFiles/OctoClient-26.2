@@ -72,6 +72,10 @@ public final class AnimatedCapeTextures {
                loadAnimatedTextures(client);
             }
 
+            if (client.gui.screen() != null && client.gui.screen().isPauseScreen()) {
+               return;
+            }
+
             for (AnimatedCapeTextures.AnimatedCape animatedCape : capeTextures) {
                animatedCape.tick(client);
             }

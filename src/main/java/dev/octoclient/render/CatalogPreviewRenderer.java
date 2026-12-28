@@ -78,24 +78,25 @@ public final class CatalogPreviewRenderer {
 
          int x0 = -1;
          int x1 = -1;
-         for (int x = 0; x < w; x++) {
-            for (int y = y0; y <= y1; y++) {
-               int c = px[y * w + x];
-               if ((c >>> 24) > 10 && ((c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF)) > 30) {
-                  if (x0 < 0) {
-                     x0 = x;
-                  }
-                  x1 = x;
-                  break;
-               }
-            }
-         }
-
          // One square-ish block with no other frames is a UV atlas: use the clean wing part instead.
          if (!moreBelow && y1 - y0 + 1 >= Math.round(w * 0.75F)) {
             x0 = 0;
             x1 = Math.round(w * 0.44F);
             y0 += Math.round((y1 - y0 + 1) * 0.42F);
+         } else {
+            // Animation strip: only the first frame row, spanning left and right wing.
+            for (int x = 0; x < w; x++) {
+               for (int y = y0; y <= y1; y++) {
+                  int c = px[y * w + x];
+                  if ((c >>> 24) > 10 && ((c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF)) > 30) {
+                     if (x0 < 0) {
+                        x0 = x;
+                     }
+                     x1 = x;
+                     break;
+                  }
+               }
+            }
          }
 
          int cw = x1 - x0 + 1;
@@ -146,6 +147,102 @@ public final class CatalogPreviewRenderer {
       return cached("model:" + entry.key() + ":" + size, () -> renderModel(entry, size));
    }
 
+   /** Plain texture preview for cosmetics without a 3D model: trimmed and scaled to a clean card. */
+   public static synchronized byte[] textureCard(CosmeticCatalog.Entry entry, int size) {
+      return cached("tex:" + entry.key() + ":" + size, () -> renderTextureCard(entry, size));
+   }
+
+   private static byte[] renderTextureCard(CosmeticCatalog.Entry entry, int size) {
+      try (InputStream stream = ExternalCosmetics.openIfPresent("/assets/octoclient/textures/cosmetics/" + entry.texturePath())) {
+         if (stream == null) {
+            return null;
+         }
+
+         BufferedImage source = ImageIO.read(stream);
+         if (source == null || source.getWidth() == 0 || source.getHeight() == 0) {
+            return null;
+         }
+
+         int w = source.getWidth();
+         int h = source.getHeight();
+         // Animated strips: show the first frame.
+         if (h > w && h % w == 0) {
+            BufferedImage first = new BufferedImage(w, w, 2);
+            Graphics2D g = first.createGraphics();
+            g.drawImage(source, 0, 0, w, w, 0, 0, w, w, null);
+            g.dispose();
+            source = first;
+            w = source.getWidth();
+            h = source.getHeight();
+         }
+
+         int[] px = source.getRGB(0, 0, w, h, null, 0, w);
+         int minX = w;
+         int minY = h;
+         int maxX = -1;
+         int maxY = -1;
+         for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+               if ((px[y * w + x] >>> 24) > 10) {
+                  minX = Math.min(minX, x);
+                  maxX = Math.max(maxX, x);
+                  minY = Math.min(minY, y);
+                  maxY = Math.max(maxY, y);
+               }
+            }
+         }
+         if (maxX < minX) {
+            minX = 0;
+            minY = 0;
+            maxX = w - 1;
+            maxY = h - 1;
+         }
+
+         int cw = maxX - minX + 1;
+         int ch = maxY - minY + 1;
+         int canvas = size * 2;
+         float scale = Math.min((float)canvas * 0.9F / cw, (float)canvas * 0.9F / ch);
+         int outW = Math.max(1, Math.round(cw * scale));
+         int outH = Math.max(1, Math.round(ch * scale));
+         BufferedImage big = new BufferedImage(outW, outH, 2);
+         Graphics2D g = big.createGraphics();
+         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+         g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+         g.drawImage(source.getSubimage(minX, minY, cw, ch), 0, 0, outW, outH, null);
+         g.dispose();
+         int[] out = new int[outW * outH];
+         big.getRGB(0, 0, outW, outH, out, 0, outW);
+         return encode(out, outW, outH);
+      } catch (IOException | RuntimeException failure) {
+         return null;
+      }
+   }
+
+   private static float[] rotate(float[] triangles, float yawDegrees, float pitchDegrees) {
+      float yaw = (float)Math.toRadians(yawDegrees);
+      float pitch = (float)Math.toRadians(pitchDegrees);
+      float cy = (float)Math.cos(yaw);
+      float sy = (float)Math.sin(yaw);
+      float cp = (float)Math.cos(pitch);
+      float sp = (float)Math.sin(pitch);
+      float[] out = new float[triangles.length];
+      for (int i = 0; i < triangles.length; i += 5) {
+         float x = triangles[i];
+         float y = triangles[i + 1];
+         float z = triangles[i + 2];
+         float rx = x * cy + z * sy;
+         float rz = -x * sy + z * cy;
+         float ry = y * cp - rz * sp;
+         float rz2 = y * sp + rz * cp;
+         out[i] = rx;
+         out[i + 1] = ry;
+         out[i + 2] = rz2;
+         out[i + 3] = triangles[i + 3];
+         out[i + 4] = triangles[i + 4];
+      }
+      return out;
+   }
+
    private static byte[] renderModel(CosmeticCatalog.Entry entry, int size) {
       if (entry.modelPaths().isEmpty()) {
          return null;
@@ -155,14 +252,16 @@ public final class CatalogPreviewRenderer {
          if (mesh == null || texture == null) {
             return null;
          } else {
-            float[] bounds = bounds(mesh);
+            // Three-quarter view with shading so hats, shields, pets and masks get visible depth.
+            float[] turned = rotate(mesh, -26.0F, 12.0F);
+            float[] bounds = bounds(turned);
             float spanX = bounds[1] - bounds[0];
             float spanY = bounds[3] - bounds[2];
             if (spanX > 1.0E-4F && spanY > 1.0E-4F) {
                int canvas = size * 2;
                float scale = Math.min((float)canvas * 0.9F / spanX, (float)canvas * 0.9F / spanY);
                return rasterize(
-                  mesh,
+                  turned,
                   canvas,
                   canvas,
                   scale,
@@ -171,7 +270,8 @@ public final class CatalogPreviewRenderer {
                   (bounds[0] + bounds[1]) / 2.0F,
                   (bounds[2] + bounds[3]) / 2.0F,
                   1,
-                  texture
+                  texture,
+                  true
                );
             } else {
                return null;
@@ -203,18 +303,19 @@ public final class CatalogPreviewRenderer {
             int canvasWidth = Math.round((float)size * 1.4F) * 2;
             int canvasHeight = size * 2;
             float scale = Math.min((float)canvasWidth * 0.47F / halfSpan, (float)canvasHeight * 0.9F / spanY);
-            return rasterize(
-               triangles,
-               canvasWidth,
-               canvasHeight,
-               scale,
-               (float)canvasWidth / 2.0F,
-               (float)canvasHeight / 2.0F,
-               0.0F,
-               (bounds[2] + bounds[3]) / 2.0F,
-               2,
-               texture
-            );
+                           return rasterize(
+                  triangles,
+                  canvasWidth,
+                  canvasHeight,
+                  scale,
+                  (float)canvasWidth / 2.0F,
+                  (float)canvasHeight / 2.0F,
+                  0.0F,
+                  (bounds[2] + bounds[3]) / 2.0F,
+                  2,
+                  texture,
+                  false
+               );
          } else {
             return null;
          }
@@ -242,7 +343,8 @@ public final class CatalogPreviewRenderer {
                   (bounds[0] + bounds[1]) / 2.0F,
                   (bounds[2] + bounds[3]) / 2.0F,
                   1,
-                  meshTexture
+                  meshTexture,
+                  false
                );
             }
          }
@@ -261,48 +363,109 @@ public final class CatalogPreviewRenderer {
          float artworkHeight = (v1 - v0) * (float)texture.height();
          if (artworkWidth > 1.0F && artworkHeight > 1.0F) {
             float aspect = Math.min(1.45F, Math.max(0.55F, artworkWidth / artworkHeight));
-            float half = 0.5F * aspect;
-            float shoulder = half * 0.93F;
-            float[] triangles = new float[]{
-               -shoulder,
-               0.5F,
-               0.0F,
-               u0,
-               v0,
-               shoulder,
-               0.5F,
-               0.0F,
-               u1,
-               v0,
-               -half,
-               -0.5F,
-               0.0F,
-               u0,
-               v1,
-               shoulder,
-               0.5F,
-               0.0F,
-               u1,
-               v0,
-               half,
-               -0.5F,
-               0.0F,
-               u1,
-               v1,
-               -half,
-               -0.5F,
-               0.0F,
-               u0,
-               v1
-            };
-            int canvasHeight = size * 2;
-            int canvasWidth = Math.max(2, Math.round((float)canvasHeight * aspect));
-            float scale = Math.min((float)canvasWidth * 0.94F / (2.0F * half), (float)canvasHeight * 0.94F);
-            return rasterize(triangles, canvasWidth, canvasHeight, scale, (float)canvasWidth / 2.0F, (float)canvasHeight / 2.0F, 0.0F, 0.0F, 1, texture);
+            return renderCapeCloth(u0, v0, u1, v1, aspect, texture, size);
          } else {
             return null;
          }
       }
+   }
+
+   /** Hanging cloth cape: curved, folded and seen at a slight angle, so it reads as a cape and not a flat card. */
+   private static byte[] renderCapeCloth(float u0, float v0, float u1, float v1, float aspect, CatalogPreviewRenderer.Texture texture, int size) {
+      float half = 0.5F * aspect;
+      int cols = 10;
+      int rows = 14;
+      float[] mesh = new float[cols * rows * 6 * 15];
+      int index = 0;
+      for (int j = 0; j < rows; j++) {
+         float f0 = (float)j / (float)rows;
+         float f1 = (float)(j + 1) / (float)rows;
+         for (int i = 0; i < cols; i++) {
+            float g0 = (float)i / (float)cols * 2.0F - 1.0F;
+            float g1 = (float)(i + 1) / (float)cols * 2.0F - 1.0F;
+            float[] a = capePoint(g0, f0, half, u0, v0, u1, v1);
+            float[] b = capePoint(g0, f1, half, u0, v0, u1, v1);
+            float[] c = capePoint(g1, f1, half, u0, v0, u1, v1);
+            float[] d = capePoint(g1, f0, half, u0, v0, u1, v1);
+            index = addCapeTriangle(mesh, index, a, b, c);
+            index = addCapeTriangle(mesh, index, a, c, d);
+         }
+      }
+
+      float cx = 0.0F;
+      float cy = 0.0F;
+      float cz = 0.0F;
+      for (int i = 0; i < mesh.length; i += 5) {
+         cx += mesh[i];
+         cy += mesh[i + 1];
+         cz += mesh[i + 2];
+      }
+      int count = mesh.length / 5;
+      cx /= count;
+      cy /= count;
+      cz /= count;
+      float yaw = (float)Math.toRadians(-24.0);
+      float pitch = (float)Math.toRadians(10.0);
+      float cosYaw = (float)Math.cos(yaw);
+      float sinYaw = (float)Math.sin(yaw);
+      float cosPitch = (float)Math.cos(pitch);
+      float sinPitch = (float)Math.sin(pitch);
+      for (int i = 0; i < mesh.length; i += 5) {
+         float x = mesh[i] - cx;
+         float y = mesh[i + 1] - cy;
+         float z = mesh[i + 2] - cz;
+         float rx = x * cosYaw + z * sinYaw;
+         float rz = -x * sinYaw + z * cosYaw;
+         float ry = y * cosPitch - rz * sinPitch;
+         float rz2 = y * sinPitch + rz * cosPitch;
+         mesh[i] = rx;
+         mesh[i + 1] = ry;
+         mesh[i + 2] = rz2;
+      }
+
+      float[] bounds = bounds(mesh);
+      float spanX = bounds[1] - bounds[0];
+      float spanY = bounds[3] - bounds[2];
+      if (!(spanX > 1.0E-4F) || !(spanY > 1.0E-4F)) {
+         return null;
+      }
+
+      int canvas = size * 2;
+      float scale = Math.min((float)canvas * 0.9F / spanX, (float)canvas * 0.9F / spanY);
+      return rasterize(
+         mesh,
+         canvas,
+         canvas,
+         scale,
+         (float)canvas / 2.0F,
+         (float)canvas / 2.0F,
+         (bounds[0] + bounds[1]) / 2.0F,
+         (bounds[2] + bounds[3]) / 2.0F,
+         1,
+         texture,
+         true
+      );
+   }
+
+   private static float[] capePoint(float g, float f, float half, float u0, float v0, float u1, float v1) {
+      // Slight shoulder taper, wrapped around the back and with soft vertical folds.
+      float x = g * half * (0.9F + 0.1F * f);
+      float y = 0.5F - f;
+      float z = (1.0F - g * g) * 0.24F;
+      z += (float)Math.sin((double)(f * 8.5F + g * 1.3F)) * 0.055F * (0.25F + 0.75F * f);
+      z += (float)Math.sin((double)(f * 4.0F)) * 0.09F * f;
+      float u = u0 + (g + 1.0F) * 0.5F * (u1 - u0);
+      float v = v0 + f * (v1 - v0);
+      return new float[]{x, y, z, u, v};
+   }
+
+   private static int addCapeTriangle(float[] mesh, int index, float[] a, float[] b, float[] c) {
+      System.arraycopy(a, 0, mesh, index, 5);
+      index += 5;
+      System.arraycopy(b, 0, mesh, index, 5);
+      index += 5;
+      System.arraycopy(c, 0, mesh, index, 5);
+      return index + 5;
    }
 
    private static byte[] renderBandanas(CosmeticCatalog.Entry entry, int size) {
@@ -328,7 +491,8 @@ public final class CatalogPreviewRenderer {
                (bounds[0] + bounds[1]) / 2.0F,
                (bounds[2] + bounds[3]) / 2.0F,
                1,
-               texture
+               texture,
+               false
             );
          } else {
             return null;
@@ -364,7 +528,8 @@ public final class CatalogPreviewRenderer {
       float midX,
       float midY,
       int passes,
-      CatalogPreviewRenderer.Texture texture
+      CatalogPreviewRenderer.Texture texture,
+      boolean shade
    ) {
       if (triangles != null && triangles.length >= 15) {
          int[] color = new int[canvasWidth * canvasHeight];
@@ -375,7 +540,7 @@ public final class CatalogPreviewRenderer {
             float mirror = pass == 0 ? 1.0F : -1.0F;
 
             for (int i = 0; i < triangles.length; i += 15) {
-               drawTriangle(triangles, i, mirror, scale, centerX, centerY, midX, midY, canvasWidth, canvasHeight, color, depth, texture);
+               drawTriangle(triangles, i, mirror, scale, centerX, centerY, midX, midY, canvasWidth, canvasHeight, color, depth, texture, shade);
             }
          }
 
@@ -398,8 +563,38 @@ public final class CatalogPreviewRenderer {
       int canvasHeight,
       int[] color,
       float[] depth,
-      CatalogPreviewRenderer.Texture texture
+      CatalogPreviewRenderer.Texture texture,
+      boolean shade
    ) {
+      float wx0 = triangles[offset];
+      float wy0 = triangles[offset + 1];
+      float wz0 = triangles[offset + 2];
+      float wx1 = triangles[offset + 5];
+      float wy1 = triangles[offset + 6];
+      float wz1 = triangles[offset + 7];
+      float wx2 = triangles[offset + 10];
+      float wy2 = triangles[offset + 11];
+      float wz2 = triangles[offset + 12];
+      int tint = 255;
+      if (shade) {
+         float ax = wx1 - wx0;
+         float ay = wy1 - wy0;
+         float az = wz1 - wz0;
+         float bx = wx2 - wx0;
+         float by = wy2 - wy0;
+         float bz = wz2 - wz0;
+         float nx = ay * bz - az * by;
+         float ny = az * bx - ax * bz;
+         float nz = ax * by - ay * bx;
+         float length = (float)Math.sqrt((double)(nx * nx + ny * ny + nz * nz));
+         if (length > 1.0E-6F) {
+            nx /= length;
+            ny /= length;
+            nz /= length;
+            float lit = Math.abs(nx * 0.32F + ny * 0.62F + nz * -0.72F);
+            tint = Math.max(0, Math.min(255, Math.round(255.0F * (0.62F + 0.38F * lit))));
+         }
+      }
       float x0 = centerX + (triangles[offset] - midX) * mirror * scale;
       float y0 = centerY - (triangles[offset + 1] - midY) * scale;
       float z0 = triangles[offset + 2];
@@ -435,6 +630,12 @@ public final class CatalogPreviewRenderer {
                      float w2 = 1.0F - w0 - w1;
                      int texel = texture.sample(w0 * u0 + w1 * u1 + w2 * u2, w0 * v0 + w1 * v1 + w2 * v2);
                      int alpha = texel >>> 24;
+                     if (tint != 255 && alpha >= 8) {
+                        int r = (texel >> 16 & 0xFF) * tint / 255;
+                        int g = (texel >> 8 & 0xFF) * tint / 255;
+                        int b = (texel & 0xFF) * tint / 255;
+                        texel = alpha << 24 | r << 16 | g << 8 | b;
+                     }
                      if (alpha >= 8) {
                         float z = w0 * z0 + w1 * z1 + w2 * z2;
                         int index = row + x;

@@ -32,7 +32,6 @@ public class PingMarkers extends HudModule {
    private final NumberSetting maxDistance = new NumberSetting("Max Distance", "Hide pings farther away than this", 96.0, 8.0, 256.0, 4.0);
    private final NumberSetting markerSize = new NumberSetting("Marker Size", "Radius of a ping marker in GUI pixels", 7.0, 3.0, 20.0, 1.0);
    private final BooleanSetting showLabels = new BooleanSetting("Labels", "Show what was pinged under the marker", true);
-   private final BooleanSetting showDistance = new BooleanSetting("Distance", "Append the distance to the label", false);
    private final BooleanSetting infiniteRange = new BooleanSetting("Infinite Range", "Ping and show across the whole loaded world", false);
    private final BooleanSetting sounds = new BooleanSetting("Sounds", "Play a sound when you or someone else pings", true);
    private final NumberSetting soundVolume = new NumberSetting("Sound Volume", "Volume of the ping sound", 0.7, 0.0, 2.0, 0.05);
@@ -48,7 +47,6 @@ public class PingMarkers extends HudModule {
       this.addSetting(this.maxDistance);
       this.addSetting(this.markerSize);
       this.addSetting(this.showLabels);
-      this.addSetting(this.showDistance);
       this.addSetting(this.infiniteRange);
       this.addSetting(this.sounds);
       this.addSetting(this.soundVolume);
@@ -133,16 +131,16 @@ public class PingMarkers extends HudModule {
                         int color = withAlpha(this.colorFor(ping.kind()), fade);
                         Draw.circle(ctx.gfx, screenX, screenY, size, color);
                         this.drawIcon(ctx, ping, screenX, screenY, size, fade);
-                        if (this.showLabels.isEnabled()) {
-                           String label = ping.label() != null && !ping.label().isEmpty() ? ping.label() : ping.kind();
-                           if (label.length() > 26) {
-                              label = label.substring(0, 26) + "…";
+                        {
+                           String label = "";
+                           if (this.showLabels.isEnabled()) {
+                              label = ping.label() != null && !ping.label().isEmpty() ? ping.label() : ping.kind();
+                              if (label.length() > 26) {
+                                 label = label.substring(0, 26) + "…";
+                              }
                            }
 
-                           if (this.showDistance.isEnabled()) {
-                              label = label + " " + Math.round(distance) + "m";
-                           }
-
+                           label = label.isEmpty() ? Math.round(distance) + "m" : label + " " + Math.round(distance) + "m";
                            int textWidth = ctx.textWidth(label);
                            float labelX = screenX - (float)textWidth / 2.0F;
                            float labelY = screenY + size + 3.0F;

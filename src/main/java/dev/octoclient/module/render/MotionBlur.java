@@ -6,6 +6,7 @@ import dev.octoclient.module.setting.ModeSetting;
 import dev.octoclient.module.setting.NumberSetting;
 import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
 import net.natural.motionblur.config.ConfigEntries;
 import net.natural.motionblur.config.ConfigManager;
 
@@ -38,7 +39,9 @@ public class MotionBlur extends Module {
          }
       } else {
          ConfigEntries config = ConfigManager.getConfig();
-         config.enabled = this.isEnabled();
+         Minecraft client = Minecraft.getInstance();
+         boolean pauseMenuOpen = client != null && client.level != null && client.gui.screen() != null && client.gui.screen().isPauseScreen();
+         config.enabled = this.isEnabled() && !pauseMenuOpen;
          config.motionBlurStrength = this.strength.getFloat();
          String state = this.algorithm.getValue();
 

@@ -1,7 +1,5 @@
 package dev.octoclient.module.hud;
 
-import dev.octoclient.util.KeyState;
-
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -617,7 +615,7 @@ public class SpotifyOverlay extends HudModule implements Module.Tickable {
 
    private void triggerControl(long window, int index, KeybindSetting key, String action) {
       int code = key.getKeyCode();
-      boolean down = code != 0 && KeyState.isDown(code);
+      boolean down = code != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), code);
       if (down && !this.wasDown[index]) {
          this.sendControl(action);
       }
@@ -627,7 +625,7 @@ public class SpotifyOverlay extends HudModule implements Module.Tickable {
 
    private void triggerSeek(long window, int index, KeybindSetting key, int direction) {
       int code = key.getKeyCode();
-      boolean down = code != 0 && KeyState.isDown(code);
+      boolean down = code != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), code);
       if (down && !this.wasDown[index]) {
          this.sendSeek(direction);
       }
@@ -637,7 +635,7 @@ public class SpotifyOverlay extends HudModule implements Module.Tickable {
 
    private void triggerPageToggle(long window) {
       int code = this.pageToggleKey.getKeyCode();
-      boolean down = code != 0 && KeyState.isDown(code);
+      boolean down = code != 0 && InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), code);
       if (down && !this.pageKeyWasDown) {
          this.overlayPage.select(this.overlayPage.getValue().equals("Track") ? "Lyrics" : "Track");
       }

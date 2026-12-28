@@ -113,7 +113,7 @@ public final class CatalogCapeAnimations {
    }
 
    public static int slowDelay(int delayMillis) {
-      return Math.max(1, delayMillis) * 4;
+      return Math.max(1, delayMillis);
    }
 
    public static int frame(CatalogCapeAnimations.Clip clip) {

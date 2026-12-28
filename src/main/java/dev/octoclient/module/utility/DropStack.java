@@ -1,7 +1,5 @@
 package dev.octoclient.module.utility;
 
-import dev.octoclient.util.KeyState;
-
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.setting.BooleanSetting;
@@ -25,7 +23,7 @@ public class DropStack extends Module implements Module.Tickable {
       boolean inventoryOpen = client.gui.screen() instanceof InventoryScreen;
       if (client.player != null && this.dropKey.getKeyCode() != 0 && (client.gui.screen() == null || this.dropInInventory.isEnabled() && inventoryOpen)) {
          long window = client.getWindow().handle();
-         boolean isDown = KeyState.isDown(this.dropKey.getKeyCode());
+         boolean isDown = InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), this.dropKey.getKeyCode());
          if (isDown && !this.wasDown && !client.player.getMainHandItem().isEmpty()) {
             client.player.drop(client.player.getMainHandItem(), true);
          }

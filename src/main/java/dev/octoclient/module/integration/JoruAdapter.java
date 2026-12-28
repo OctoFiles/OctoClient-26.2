@@ -7,13 +7,16 @@ import de.xjoru.jorumod.module.JoruModule;
 import de.xjoru.jorumod.module.ModuleRegistry;
 import de.xjoru.jorumod.module.ModuleRuntime;
 import dev.octoclient.integration.oneconfig.OctoOneConfig;
+import dev.octoclient.heriumui.JoruGuiScreen;
 import dev.octoclient.module.Module;
 import dev.octoclient.module.ModuleCategory;
 import dev.octoclient.module.ModuleManager;
+import dev.octoclient.module.setting.ActionSetting;
 import dev.octoclient.module.setting.Setting;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -33,6 +36,13 @@ public final class JoruAdapter extends Module {
       Map.entry("Stream Effects", "stream_effects"),
       Map.entry("TPA Requests", "tpa_gui")
    );
+   /** Joru modules that have their own tool screen (editor, browser, ...). All other Joru modules open the custom Herium window. */
+   private static final Set<String> JORU_TOOL_SCREENS = Set.of(
+      "advent_calendar", "auctions", "browser", "calculator", "fight_preset", "giveaways",
+      "invsee_counter", "kill_effects", "lootboxes", "mapart", "minigames", "particle_studio",
+      "rename_studio", "rtp_tracker", "schematics", "skin_studio", "sky_studio", "sound_muffler",
+      "texture_studio", "tpa_gui"
+   );
    private final JoruModule delegate;
    private static boolean installed;
    private static boolean unavailable;
@@ -42,6 +52,9 @@ public final class JoruAdapter extends Module {
       super(name, delegate.description() == null ? "" : delegate.description(), ModuleCategory.UTILITY, '•');
       this.delegate = delegate;
       this.withIconItem(iconFor(delegate));
+      this.addSetting(
+         new ActionSetting("Open Joru GUI", "Open this module in Joru's own screen", "Open GUI", this::openFeature)
+      );
       JoruSettingsMirror.addTo(this, delegate.id());
    }
 
@@ -159,6 +172,11 @@ public final class JoruAdapter extends Module {
       Minecraft client = Minecraft.getInstance();
       client.execute(() -> {
          try {
+            if (!JORU_TOOL_SCREENS.contains(this.delegate.id())) {
+               client.setScreenAndShow(new JoruGuiScreen(client.gui.screen(), this));
+               return;
+            }
+
             ModuleRuntime.openModuleMenu(this.delegate.id(), client.gui.screen());
          } catch (Throwable var3) {
             System.out.println("[OctoClient] could not open Joru feature " + this.delegate.id() + ": " + var3);
@@ -242,22 +260,13 @@ public final class JoruAdapter extends Module {
          case "minigames", "advent_calendar" -> Items.CAKE;
          default -> {
             String category = module.category() == null ? "" : module.category().name().toLowerCase(Locale.ROOT);
-            switch (category) {
-               case "pvp":
-                  yield Items.NETHERITE_SWORD;
-                  break;
-               case "streamer":
-                  yield Items.AMETHYST_SHARD;
-                  break;
-               case "automation":
-                  yield Items.REDSTONE;
-                  break;
-               case "community":
-                  yield Items.CAKE;
-                  break;
-               default:
-                  yield Items.BOOK;
-            }
+            yield switch (category) {
+               case "pvp" -> Items.NETHERITE_SWORD;
+               case "streamer" -> Items.AMETHYST_SHARD;
+               case "automation" -> Items.REDSTONE;
+               case "community" -> Items.CAKE;
+               default -> Items.BOOK;
+            };
          }
       };
    }
