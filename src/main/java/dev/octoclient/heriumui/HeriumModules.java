@@ -47,6 +47,11 @@ public final class HeriumModules {
          if ("Client Settings".equals(module.getName())) {
             cat = HCategory.CLIENT;
          }
+         if ("Fullbright".equalsIgnoreCase(module.getName())) {
+            // Fullbright belongs in the normal Render tab, not behind the secret tab.
+            secret = false;
+            cat = HCategory.RENDER;
+         }
 
          items.add(new HModule(module.getName(), module.getDescription(), cat, module, false, secret));
       }

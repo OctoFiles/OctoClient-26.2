@@ -219,6 +219,102 @@ final class MenuKit {
       }
    }
 
+   private static final Icons.Icon[] MODULE_ICON_POOL = new Icons.Icon[]{
+      Icons.Icon.SWORD, Icons.Icon.CROSSHAIR, Icons.Icon.EYE, Icons.Icon.SPARKLE, Icons.Icon.CUBE, Icons.Icon.CHEST,
+      Icons.Icon.PICKAXE, Icons.Icon.PULSE, Icons.Icon.CROWN, Icons.Icon.SPEED, Icons.Icon.CAMERA, Icons.Icon.RINGS,
+      Icons.Icon.TAG, Icons.Icon.PERSON, Icons.Icon.CLOUD, Icons.Icon.KEY, Icons.Icon.GEAR, Icons.Icon.STAR,
+      Icons.Icon.HEART, Icons.Icon.FLAME, Icons.Icon.SWORDS, Icons.Icon.SKULL, Icons.Icon.SHIELD_OFF, Icons.Icon.MOON,
+      Icons.Icon.SWING, Icons.Icon.GRID, Icons.Icon.WINDOW, Icons.Icon.COLUMNS, Icons.Icon.CHEVRONS, Icons.Icon.TREND_UP
+   };
+
+   /** Picks an icon per module: keyword match on its name first, then a stable spread through the icon pool. */
+   static Icons.Icon moduleIcon(HModule module) {
+      String name = module == null || module.name == null ? "" : module.name.toLowerCase(java.util.Locale.ROOT);
+      if (name.contains("totem")) {
+         return Icons.Icon.SKULL;
+      }
+      if (name.contains("fullbright") || name.contains("bright") || name.contains("light")) {
+         return Icons.Icon.FLAME;
+      }
+      if (name.contains("shield")) {
+         return Icons.Icon.SHIELD_OFF;
+      }
+      if (name.contains("sword") || name.contains("aim") || name.contains("kill") || name.contains("attack") || name.contains("trigger") || name.contains("mace") || name.contains("spear")) {
+         return name.contains("sword") && name.length() > 8 ? Icons.Icon.SWORDS : Icons.Icon.SWORD;
+      }
+      if (name.contains("crit") || name.contains("hit") || name.contains("crosshair") || name.contains("reach")) {
+         return Icons.Icon.CROSSHAIR;
+      }
+      if (name.contains("esp") || name.contains("tracer") || name.contains("chams") || name.contains("outline") || name.contains("glow") || name.contains("nametag") || name.contains("hole")) {
+         return Icons.Icon.EYE;
+      }
+      if (name.contains("speed") || name.contains("sprint") || name.contains("velocity") || name.contains("fly") || name.contains("jump")) {
+         return Icons.Icon.SPEED;
+      }
+      if (name.contains("chest") || name.contains("inv") || name.contains("item") || name.contains("shulker") || name.contains("container")) {
+         return Icons.Icon.CHEST;
+      }
+      if (name.contains("chat") || name.contains("suffix") || name.contains("prefix") || name.contains("spam")) {
+         return Icons.Icon.TAG;
+      }
+      if (name.contains("hud") || name.contains("watermark") || name.contains("scoreboard") || name.contains("tab") || name.contains("ping") || name.contains("fps")) {
+         return Icons.Icon.WINDOW;
+      }
+      if (name.contains("cape") || name.contains("wing") || name.contains("halo") || name.contains("ears") || name.contains("hat") || name.contains("cosmetic") || name.contains("crown")) {
+         return Icons.Icon.CROWN;
+      }
+      if (name.contains("cloud") || name.contains("sky") || name.contains("weather") || name.contains("time") || name.contains("fog")) {
+         return Icons.Icon.CLOUD;
+      }
+      if (name.contains("cam") || name.contains("freelook") || name.contains("zoom") || name.contains("pack")) {
+         return Icons.Icon.CAMERA;
+      }
+      if (name.contains("blur") || name.contains("motion") || name.contains("shake") || name.contains("ring")) {
+         return Icons.Icon.RINGS;
+      }
+      if (name.contains("sound") || name.contains("volume") || name.contains("audio") || name.contains("music") || name.contains("spotify")) {
+         return Icons.Icon.PULSE;
+      }
+      if (name.contains("key") || name.contains("bind") || name.contains("macro") || name.contains("click") || name.contains("auto")) {
+         return Icons.Icon.KEY;
+      }
+      if (name.contains("particle") || name.contains("ambience") || name.contains("effect") || name.contains("star") || name.contains("trail") || name.contains("luma") || name.contains("papillon")) {
+         return Icons.Icon.SPARKLE;
+      }
+      if (name.contains("armor") || name.contains("health") || name.contains("heart") || name.contains("heal")) {
+         return Icons.Icon.HEART;
+      }
+      if (name.contains("block") || name.contains("scaffold") || name.contains("tower") || name.contains("xray") || name.contains("nuker")) {
+         return Icons.Icon.CUBE;
+      }
+      if (name.contains("map") || name.contains("chunk") || name.contains("region") || name.contains("world") || name.contains("seed")) {
+         return Icons.Icon.GRID;
+      }
+      if (name.contains("mine") || name.contains("harvest") || name.contains("pick")) {
+         return Icons.Icon.PICKAXE;
+      }
+      if (name.contains("boost") || name.contains("perf") || name.contains("optim")) {
+         return Icons.Icon.TREND_UP;
+      }
+      if (name.contains("friend") || name.contains("player") || name.contains("team") || name.contains("staff")) {
+         return Icons.Icon.PERSON;
+      }
+      if (name.contains("arrow") || name.contains("damage") || name.contains("projectile")) {
+         return Icons.Icon.SWING;
+      }
+      if (name.contains("sneak") || name.contains("anim") || name.contains("pose")) {
+         return Icons.Icon.CHEVRONS;
+      }
+      if (name.contains("set") || name.contains("config") || name.contains("client")) {
+         return Icons.Icon.GEAR;
+      }
+      int hash = 0;
+      for (int i = 0; i < name.length(); i++) {
+         hash = hash * 31 + name.charAt(i);
+      }
+      return MODULE_ICON_POOL[Math.floorMod(hash, MODULE_ICON_POOL.length)];
+   }
+
    static String keyName(int key) {
       return key < 0 ? "None" : Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
    }
