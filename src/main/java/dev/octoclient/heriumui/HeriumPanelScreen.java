@@ -869,15 +869,15 @@ public final class HeriumPanelScreen extends Screen {
       }
 
       int iconColor = MenuKit.lerp(MenuKit.lerp(-9342598, -723723, Math.max(var9, var8)), var13, var9);
-      HeriumItemIcons.draw(var1, var2, Math.round(var3 + 8.0F), var11 + 8, 10);
+      HeriumItemIcons.draw(var1, var2, Math.round(var3 + 8.0F), Math.round(var11 + 6.0F), 13);
       String var22 = Theme.label(var2.name);
-      float var23 = Math.max(30.0F, var15 - var3 - 26.0F);
-      String var19 = fit(var22, "geist-semibold.ttf", var23, 7.6F);
-      this.text(var1, var19, "geist-semibold.ttf", var3 + 22.0F, var11 + 16.6F, 7.6F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
-      float var20 = var3 + 22.0F + width(var19, "geist-semibold.ttf", 7.6F) + 8.0F;
-      String var21 = fit(var2.description, "geist-medium.ttf", var15 - var20, 6.4F);
+      float var23 = Math.max(30.0F, var15 - var3 - 27.0F);
+      String var19 = fit(var22, "geist-semibold.ttf", var23, 8.8F);
+      this.text(var1, var19, "geist-semibold.ttf", var3 + 23.0F, var11 + 17.4F, 8.8F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
+      float var20 = var3 + 23.0F + width(var19, "geist-semibold.ttf", 8.8F) + 8.0F;
+      String var21 = fit(var2.description, "geist-medium.ttf", var15 - var20, 7.1F);
       if (!var21.isEmpty()) {
-         this.text(var1, var21, "geist-medium.ttf", var20, var11 + 16.2F, 6.4F, -10724252);
+         this.text(var1, var21, "geist-medium.ttf", var20, var11 + 17.0F, 7.1F, -10724252);
       }
    }
 
