@@ -171,24 +171,26 @@ public final class HeriumPanelScreen extends Screen {
       this.z = Math.max(0.5F, Math.min(var1.panelScale.get() / 100.0F, var2));
       this.vw = Math.round(this.width / this.z);
       this.vh = Math.round(this.height / this.z);
-      // The main panel fills the whole frame (no margin / border around it).
-      int fullW = this.vw;
-      this.wh = this.vh;
-      this.wy = 0;
+      // Floating panel sized by the resize grip (panelWidth/panelHeight) and by the shared Menu Size.
+      float menuSize = Math.max(0.5F, Math.min(1.5F, ClientSettings.rshiftMenuSize()));
+      int baseW = Math.clamp(Math.round(this.vw * var1.panelWidth.get() / 100.0F * menuSize), Math.min(380, this.vw - 8), this.vw - 8);
+      int baseH = Math.clamp(Math.round(this.vh * var1.panelHeight.get() / 100.0F * menuSize), Math.min(250, this.vh - 8), this.vh - 8);
+      this.wh = baseH;
+      this.wy = (this.vh - baseH) / 2;
       float side = easeInOut(this.drawerAnim);
       if (this.drawerModule != null && side > 0.001F) {
          int gap = 8;
          int avail = Math.max(200, this.vw - 16);
          int sideW = Math.max(Math.min(200, avail - gap - 120), Math.round(avail * 0.34F));
-         int mainW = avail - gap - sideW;
-         int left = (this.vw - avail) / 2;
+         int mainW = Math.min(baseW, avail - gap - sideW);
+         int left = Math.max(4, (this.vw - (mainW + gap + sideW)) / 2);
          this.drawerW = sideW;
          this.drawerX = MenuKit.lerp(this.vw + 8, left + mainW + gap, easeOut(this.drawerAnim));
-         this.ww = MenuKit.lerp(fullW, mainW, side);
-         this.wx = MenuKit.lerp(0, left, side);
+         this.ww = MenuKit.lerp(baseW, mainW, side);
+         this.wx = MenuKit.lerp((this.vw - baseW) / 2, left, side);
       } else {
-         this.ww = fullW;
-         this.wx = 0;
+         this.ww = baseW;
+         this.wx = (this.vw - baseW) / 2;
          this.drawerW = 0;
          this.drawerX = this.vw + 8;
       }
