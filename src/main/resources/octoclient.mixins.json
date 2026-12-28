@@ -118,7 +118,10 @@
     "TabEditorOverlayMixin",
     "TabEditorKeyMixin",
     "WindowBorderlessMixin",
-    "PauseSettingsButtonMixin"
+    "PauseSettingsButtonMixin",
+    "TotemTweaksPopMixin",
+    "TotemTweaksRenderMixin",
+    "TotemTweaksHeldMixin"
   ],
   "injectors": {
     "defaultRequire": 1
