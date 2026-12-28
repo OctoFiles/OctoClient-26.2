@@ -74,7 +74,14 @@ public final class HeriumPanelScreen extends Screen {
    private float settingsView;
    private HModule drawerModule;
    private int drawerX;
+   private int drawerY;
    private int drawerW;
+   private int drawerBaseX;
+   private int drawerOffX;
+   private int drawerOffY;
+   private boolean draggingDrawer;
+   private double dragGrabX;
+   private double dragGrabY;
    private float drawerAnim;
    private boolean drawerClosing;
    private boolean closing;
@@ -186,7 +193,9 @@ public final class HeriumPanelScreen extends Screen {
          int mainW = Math.min(baseW, avail - gap - sideW);
          int left = Math.max(4, (this.vw - (mainW + gap + sideW)) / 2);
          this.drawerW = sideW;
-         this.drawerX = MenuKit.lerp(this.vw + 8, left + mainW + gap, easeOut(this.drawerAnim));
+         this.drawerBaseX = left + mainW + gap;
+         this.drawerX = Math.round(MenuKit.lerp(this.vw + 8, this.drawerBaseX + this.drawerOffX, side));
+         this.drawerY = Math.round(this.wy + this.drawerOffY * side);
          this.ww = MenuKit.lerp(baseW, mainW, side);
          this.wx = MenuKit.lerp((this.vw - baseW) / 2, left, side);
       } else {
@@ -194,6 +203,7 @@ public final class HeriumPanelScreen extends Screen {
          this.wx = (this.vw - baseW) / 2;
          this.drawerW = 0;
          this.drawerX = this.vw + 8;
+         this.drawerY = this.wy;
       }
    }
 
@@ -871,13 +881,13 @@ public final class HeriumPanelScreen extends Screen {
       int iconColor = MenuKit.lerp(MenuKit.lerp(-9342598, -723723, Math.max(var9, var8)), var13, var9);
       HeriumItemIcons.draw(var1, var2, Math.round(var3 + 8.0F), Math.round(var11 + 6.0F), 13);
       String var22 = Theme.label(var2.name);
-      float var23 = Math.max(30.0F, var15 - var3 - 27.0F);
-      String var19 = fit(var22, "geist-semibold.ttf", var23, 8.8F);
-      this.text(var1, var19, "geist-semibold.ttf", var3 + 23.0F, var11 + 17.4F, 8.8F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
-      float var20 = var3 + 23.0F + width(var19, "geist-semibold.ttf", 8.8F) + 8.0F;
-      String var21 = fit(var2.description, "geist-medium.ttf", var15 - var20, 7.1F);
+      float textX = var3 + 24.0F;
+      float textW = Math.max(20.0F, var15 - textX);
+      String var19 = fit(var22, "geist-semibold.ttf", textW, 8.8F);
+      this.text(var1, var19, "geist-semibold.ttf", textX, var11 + 12.2F, 8.8F, MenuKit.lerp(-2829096, -723723, Math.max(var9, var8)));
+      String var21 = fit(var2.description, "geist-medium.ttf", textW, 6.6F);
       if (!var21.isEmpty()) {
-         this.text(var1, var21, "geist-medium.ttf", var20, var11 + 17.0F, 7.1F, -10724252);
+         this.text(var1, var21, "geist-medium.ttf", textX, var11 + 22.0F, 6.6F, -10724252);
       }
    }
 
@@ -889,7 +899,7 @@ public final class HeriumPanelScreen extends Screen {
 
       float e = easeOut(this.drawerAnim);
       int x = this.drawerX;
-      int y = this.wy;
+      int y = this.drawerY;
       int w = this.drawerW;
       int h = this.wh;
       float prevAlpha = this.localAlpha;
@@ -907,6 +917,9 @@ public final class HeriumPanelScreen extends Screen {
       this.text(var1, fit(shown.description, "geist-medium.ttf", w - 34, 6.3F), "geist-medium.ttf", x + 14, y + 33.0F, 6.3F, -10724252);
       float var8 = x + w - 22;
       boolean var9 = var2 >= var8 - 6.0F && var2 < var8 + 14.0F && var3 >= y + 6 && var3 < y + 26;
+      if (!var9 && var2 >= x && var2 < x + w - 26 && var3 >= y && var3 < y + 22) {
+         this.tooltip = "Drag to move";
+      }
       Icons.draw(var1, Icons.Icon.CLOSE, Math.round(var8), y + 11, 8, this.c(var9 ? -723723 : -10724252));
       this.hit("drawerClose", var8 - 6.0F, y + 6, 20.0F, 20.0F, null);
       var1.fill(x + 1, y + 42, x + w - 1, y + 43, this.c(385875967));
@@ -1192,6 +1205,13 @@ public final class HeriumPanelScreen extends Screen {
          return true;
       }
 
+      if (var8 == 0 && this.draggingDrawerHit(var4, var6)) {
+         this.draggingDrawer = true;
+         this.dragGrabX = var4 - this.drawerX;
+         this.dragGrabY = var6 - this.drawerY;
+         return true;
+      }
+
       if (this.binding != null) {
          int mouseKey = dev.octoclient.util.KeyState.mouseCode(var8);
          if (mouseKey != 0) {
@@ -1344,7 +1364,31 @@ public final class HeriumPanelScreen extends Screen {
       }
    }
 
+   private boolean draggingDrawerHit(double var1, double var3) {
+      return tab == HeriumPanelScreen.Tab.MODULES
+         && category != HCategory.COSMETICS
+         && this.drawerModule != null
+         && this.drawerW > 0
+         && this.drawerAnim > 0.05F
+         && var1 >= this.drawerX
+         && var1 < this.drawerX + this.drawerW - 26
+         && var3 >= this.drawerY
+         && var3 < this.drawerY + 22;
+   }
+
    public boolean mouseDragged(MouseButtonEvent var1, double var2, double var4) {
+      if (this.draggingDrawer) {
+         double var6 = var1.x() / this.z - this.dragGrabX;
+         double var8 = var1.y() / this.z - this.dragGrabY;
+         int maxX = Math.max(4, this.vw - this.drawerW - 4);
+         int maxY = Math.max(4, this.vh - this.wh - 4);
+         int nx = (int)Math.round(Math.clamp(var6, 4.0, maxX));
+         int ny = (int)Math.round(Math.clamp(var8, 4.0, maxY));
+         this.drawerOffX = nx - this.drawerBaseX;
+         this.drawerOffY = ny - this.wy;
+         return true;
+      }
+
       if (this.resizing) {
          double var6 = var1.x() / this.z;
          double var8 = var1.y() / this.z;
@@ -1359,6 +1403,11 @@ public final class HeriumPanelScreen extends Screen {
    }
 
    public boolean mouseReleased(MouseButtonEvent var1) {
+      if (this.draggingDrawer) {
+         this.draggingDrawer = false;
+         return true;
+      }
+
       if (this.resizing) {
          this.resizing = false;
          ConfigManager.save();
