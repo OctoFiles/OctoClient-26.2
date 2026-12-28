@@ -1,0 +1,137 @@
+{
+ "schemaVersion": 1,
+ "id": "octoclient",
+ "version": "1.0.13",
+ "name": "OctoClient",
+ "description": "OctoClient \u2014 dark glassmorphism utility client for Minecraft 26.3 with its own module catalog, fully editable in-game HUD, style picker and cosmetics catalog.",
+ "authors": [
+  "OctoClient"
+ ],
+ "contact": {
+  "homepage": "https://github.com/OctoFiles/octoclient",
+  "sources": "https://github.com/OctoFiles/octoclient",
+  "issues": "https://github.com/OctoFiles/octoclient/issues"
+ },
+ "license": "MIT",
+ "environment": "*",
+ "entrypoints": {
+  "main": [
+   "dev.octoclient.OctoClientCommon"
+  ],
+  "client": [
+   "dev.octoclient.OctoClient"
+  ],
+  "meteor": [
+   "com.nnpg.glazed.GlazedAddon"
+  ],
+  "oneconfig:config": [
+   "dev.octoclient.integration.oneconfig.OctoConfigEntrypoint"
+  ]
+ },
+ "mixins": [
+  {
+   "config": "octoclient.mixins.json",
+   "environment": "client"
+  },
+  {
+   "config": "astolfoclient.client.mixins.json",
+   "environment": "client"
+  },
+  {
+   "config": "glazed.mixins.json",
+   "environment": "client"
+  },
+  {
+   "config": "skylyrics.client.mixins.json",
+   "environment": "client"
+  }
+ ],
+ "depends": {
+  "fabricloader": ">=0.20.1",
+  "minecraft": "~26.2",
+  "java": ">=25",
+  "fabric-api": "*",
+  "oneconfigv1": "*",
+  "polycompose": ">=3.0.7",
+  "fabric-language-kotlin": ">=1.14.1+kotlin.2.4.20",
+  "meteor-client": "*",
+  "phone": "*"
+ },
+ "jars": [
+  {
+   "file": "META-INF/jars/jlayer-1.0.1.jar"
+  },
+  {
+   "file": "META-INF/jars/luaj-jse-3.0.1.jar"
+  },
+  {
+   "file": "META-INF/jars/media-player-info-0.1.0.jar"
+  },
+  {
+   "file": "META-INF/jars/baritone-26.2-SNAPSHOT.jar"
+  },
+  {
+   "file": "META-INF/jars/dbus-java-core-5.2.2.jar"
+  },
+  {
+   "file": "META-INF/jars/dbus-java-transport-native-unixsocket-5.2.2.jar"
+  },
+  {
+   "file": "META-INF/jars/dynamic-fps-3.11.9.jar"
+  },
+  {
+   "file": "META-INF/jars/fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar"
+  },
+  {
+   "file": "META-INF/jars/ferrite-core-9.0.0-fabric.jar"
+  },
+  {
+   "file": "META-INF/jars/immediatelyfast-1.16.5+26.2-fabric.jar"
+  },
+  {
+   "file": "META-INF/jars/java-spotify-api-1.4.7.jar"
+  },
+  {
+   "file": "META-INF/jars/krypton-0.3.1.jar"
+  },
+  {
+   "file": "META-INF/jars/lithium-mc26.2-0.25.3-fabric.jar"
+  },
+  {
+   "file": "META-INF/jars/meteor-client-26.2-SNAPSHOT.jar"
+  },
+  {
+   "file": "META-INF/jars/natural-motionblur-1.4.5+mc26.2.jar"
+  },
+  {
+   "file": "META-INF/jars/notexturerotations-1.0.5+26.x.jar"
+  },
+  {
+   "file": "META-INF/jars/sodium-extra-mc26.2-0.9.5+fabric.jar"
+  },
+  {
+   "file": "META-INF/jars/sodium-mc26.2-0.9.2-fabric.jar"
+  },
+  {
+   "file": "META-INF/jars/yacl-3.9.7+26.2-fabric.jar"
+  },
+  {
+   "file": "META-INF/jars/OneConfig-26.2-fabric-1.9.5.jar"
+  },
+  {
+   "file": "META-INF/jars/joru-mod-26.2-1.1.5-octo.jar"
+  },
+  {
+   "file": "META-INF/jars/meteor-rejects-addon-0.3.jar"
+  },
+  {
+   "file": "META-INF/jars/polycompose-26.2-fabric-3.0.9.jar"
+  },
+  {
+   "file": "META-INF/jars/noxphone-1.31.2+26.2.jar"
+  },
+  {
+   "file": "META-INF/jars/purxiy-0.1.0.jar"
+  }
+ ]
+}
