@@ -24,7 +24,28 @@ final class HeriumItemIcons {
       Items.WITHER_SKELETON_SKULL, Items.SWEET_BERRIES, Items.LEAD, Items.LAVA_BUCKET, Items.SNOWBALL, Items.SUGAR
    };
 
+   private static final Map<HCategory, ItemStack> CATEGORY = new HashMap<>();
+
    private HeriumItemIcons() {
+   }
+
+   static ItemStack stack(HCategory category) {
+      HCategory key = category == null ? HCategory.ALL : category;
+      return CATEGORY.computeIfAbsent(key, k -> new ItemStack(categoryItem(k)));
+   }
+
+   private static Item categoryItem(HCategory category) {
+      if (category == HCategory.COMBAT) return Items.DIAMOND_SWORD;
+      if (category == HCategory.MOVEMENT) return Items.FEATHER;
+      if (category == HCategory.RENDER) return Items.ENDER_EYE;
+      if (category == HCategory.PLAYER) return Items.GOLDEN_APPLE;
+      if (category == HCategory.WORLD) return Items.GRASS_BLOCK;
+      if (category == HCategory.UTILITY) return Items.REDSTONE;
+      if (category == HCategory.HUD) return Items.PAINTING;
+      if (category == HCategory.COSMETICS) return Items.ELYTRA;
+      if (category == HCategory.CLIENT) return Items.COMPARATOR;
+      if (category == HCategory.SECRET) return Items.WITHER_SKELETON_SKULL;
+      return Items.COMPASS;
    }
 
    static ItemStack stack(HModule module) {
@@ -76,7 +97,15 @@ final class HeriumItemIcons {
    }
 
    static void draw(GuiGraphics context, HModule module, int x, int y, int size) {
-      if (context == null || size <= 0) {
+      drawItem(context, stack(module), x, y, size);
+   }
+
+   static void draw(GuiGraphics context, HCategory category, int x, int y, int size) {
+      drawItem(context, stack(category), x, y, size);
+   }
+
+   static void drawItem(GuiGraphics context, ItemStack stack, int x, int y, int size) {
+      if (context == null || stack == null || size <= 0) {
          return;
       }
       float scale = size / 16.0F;
@@ -84,7 +113,7 @@ final class HeriumItemIcons {
       pose.pushMatrix();
       pose.translate((float)x, (float)y);
       pose.scale(scale, scale);
-      context.renderItem(stack(module), 0, 0);
+      context.renderItem(stack, 0, 0);
       pose.popMatrix();
    }
 }

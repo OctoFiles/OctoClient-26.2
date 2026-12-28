@@ -22,9 +22,14 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public final class HeriumPanelScreen extends Screen {
    private static final ExactImage OCTO = new ExactImage("textures/brand/octoclient.png");
+   private static final ItemStack ICON_STYLE = new ItemStack(Items.PAINTING);
+   private static final ItemStack ICON_COLOR = new ItemStack(Items.AMETHYST_SHARD);
+   private static final ItemStack ICON_SIZE = new ItemStack(Items.COMPARATOR);
    private static final HCategory[] SIDEBAR = new HCategory[]{
       HCategory.ALL, HCategory.COMBAT, HCategory.MOVEMENT, HCategory.RENDER, HCategory.PLAYER,
       HCategory.WORLD, HCategory.UTILITY, HCategory.HUD, HCategory.COSMETICS, HCategory.CLIENT, HCategory.SECRET
@@ -561,8 +566,8 @@ public final class HeriumPanelScreen extends Screen {
             continue;
          }
 
-         float var11 = this.wx + 10;
-         float var12 = 102.0F;
+         float var11 = this.wx + 8;
+         float var12 = 110.0F;
          float var13 = 18.0F;
          boolean var14 = var2 >= var11 && var2 < var11 + var12 && var3 >= var6 && var3 < var6 + var13;
          boolean var15 = var10 == category && this.search.isEmpty();
@@ -584,9 +589,10 @@ public final class HeriumPanelScreen extends Screen {
          }
 
          int var23 = MenuKit.lerp(-6184534, -723723, Math.max(var17, var16 * 0.7F));
-         Icons.draw(var1, MenuKit.icon(var10), Math.round(var11 + 9.0F), Math.round(var6 + 4.9F), 10, this.c(MenuKit.lerp(var23, var18, var17)));
+         HeriumItemIcons.draw(var1, var10, Math.round(var11 + 6.0F), Math.round(var6 + 1.0F), 16);
          String var24 = var10 == null ? "AC Off" : var10.title;
-         this.text(var1, var24, "geist-semibold.ttf", var11 + 25.0F, var6 + 11.8F, 7.2F, var23);
+         float catNameW = Math.max(20.0F, var12 - 25.5F - 30.0F);
+         this.text(var1, fit(var24, "geist-semibold.ttf", catNameW, 10.5F), "geist-semibold.ttf", var11 + 25.5F, var6 + 13.0F, 10.5F, var23);
          if (var10 == HCategory.SECRET && !SecretTabUnlock.isUnlocked()) {
             this.lock(var1, var11 + var12 - 11.0F, var6 + var13 / 2.0F - 1.5F, 6.5F, -7434602);
          } else {
@@ -1014,19 +1020,9 @@ public final class HeriumPanelScreen extends Screen {
       float prevAlpha = this.localAlpha;
       this.localAlpha = prevAlpha * tabIn;
       var1.enableScissor(left - 4, areaTop, right + 4, areaBottom);
-      HModule clientSettings = null;
-      for (HModule item : HeriumModules.all()) {
-         if ("Client Settings".equals(item.name)) {
-            clientSettings = item;
-            break;
-         }
-      }
-      if (clientSettings != null) {
-         this.pane.show(clientSettings);
-      }
       float y = areaTop + 6 - this.settingsScroll + (1.0F - tabIn) * 10.0F;
       this.text(var1, "Settings", "geist-semibold.ttf", left, y + 14.0F, 11.0F, -723723);
-      this.text(var1, fit("RightShift menu, colors and client options", "geist-medium.ttf", width, 6.6F), "geist-medium.ttf", left, y + 28.0F, 6.6F, -7434602);
+      this.text(var1, fit("Herium menu: style, color and size", "geist-medium.ttf", width, 6.6F), "geist-medium.ttf", left, y + 28.0F, 6.6F, -7434602);
       var1.fill(left, Math.round(y + 38), right, Math.round(y + 39), this.c(385875967));
       y += 48.0F;
 
@@ -1040,8 +1036,9 @@ public final class HeriumPanelScreen extends Screen {
       int optionRows = (styles.size() + cols - 1) / cols;
       int styleCardH = 46 + optionRows * (optH + gap) - gap + 12;
       this.settingsCard(var1, left, width, y, styleCardH);
-      this.text(var1, "Menu Style", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
-      this.text(var1, "Choose which menu opens when you press Right Shift.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+      HeriumItemIcons.drawItem(var1, ICON_STYLE, left + 12, Math.round(y + 6.0F), 14);
+      this.text(var1, "Menu Style", "geist-semibold.ttf", left + 32, y + 16.0F, 8.4F, -723723);
+      this.text(var1, fit("Choose which menu opens when you press Right Shift.", "geist-medium.ttf", width - 44, 6.2F), "geist-medium.ttf", left + 32, y + 28.0F, 6.2F, -10724252);
       int gridX = left + 12;
       int gridY = Math.round(y + 40.0F);
       for (int i = 0; i < styles.size(); i++) {
@@ -1071,13 +1068,14 @@ public final class HeriumPanelScreen extends Screen {
       int[] palette = new int[]{0xFF8B5CF6, 0xFF3B82F6, 0xFF22C55E, 0xFFEC4899, 0xFFEF4444, 0xFFF59E0B, 0xFF06B6D4, 0xFFE2E8F0};
       int colorCardH = 120;
       this.settingsCard(var1, left, width, y, colorCardH);
-      this.text(var1, "Menu Color", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
+      HeriumItemIcons.drawItem(var1, ICON_COLOR, left + 12, Math.round(y + 6.0F), 14);
+      this.text(var1, "Menu Color", "geist-semibold.ttf", left + 32, y + 16.0F, 8.4F, -723723);
       int curRgb = ClientSettings.accentRgb() & 0xFFFFFF;
       if (this.draggingColor == 0 && this.pickRgb != curRgb) {
          this.syncPick(curRgb);
       }
       String hex = String.format("#%06X", curRgb);
-      this.text(var1, "Accent color of the Herium menu  ·  " + hex, "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+      this.text(var1, fit("Accent color of the Herium menu  ·  " + hex, "geist-medium.ttf", width - 44, 6.2F), "geist-medium.ttf", left + 32, y + 28.0F, 6.2F, -10724252);
       int sw = Math.max(14, Math.min(24, (width - 24 - 42) / 8));
       int swGap = 6;
       int swX = left + 12;
@@ -1119,7 +1117,7 @@ public final class HeriumPanelScreen extends Screen {
 
       // Hue bar
       int barX = left + 12;
-      int barW = width - 24;
+      int barW = Math.max(60, width - 24 - 52);
       int barH = 10;
       this.hueX = barX;
       this.hueY = Math.round(y + 74.0F);
@@ -1134,6 +1132,7 @@ public final class HeriumPanelScreen extends Screen {
       int hueKnob = barX + Math.round(this.pickHue * (barW - 1));
       Smooth.circle(var1, hueKnob, this.hueY + barH / 2, 6, this.c(0xD9000000));
       Smooth.circle(var1, hueKnob, this.hueY + barH / 2, 4, this.c(-1));
+      this.text(var1, "Hue", "geist-medium.ttf", barX + barW + 8, this.hueY + 8.0F, 6.2F, -10724252);
       this.settingsHit("colorHue", barX, this.hueY - 4, barW, barH + 8, null);
 
       // Brightness bar
@@ -1149,6 +1148,7 @@ public final class HeriumPanelScreen extends Screen {
       int briKnob = barX + Math.round(this.pickBri * (barW - 1));
       Smooth.circle(var1, briKnob, this.briY + barH / 2, 6, this.c(0xD9000000));
       Smooth.circle(var1, briKnob, this.briY + barH / 2, 4, this.c(-1));
+      this.text(var1, "Brightness", "geist-medium.ttf", barX + barW + 8, this.briY + 8.0F, 6.2F, -10724252);
       this.settingsHit("colorBri", barX, this.briY - 4, barW, barH + 8, null);
 
       y += colorCardH + 10.0F;
@@ -1156,8 +1156,9 @@ public final class HeriumPanelScreen extends Screen {
       // Menu size
       int sizeCardH = 66;
       this.settingsCard(var1, left, width, y, sizeCardH);
-      this.text(var1, "Menu Size", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
-      this.text(var1, "How big the RightShift menu is in every menu style.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
+      HeriumItemIcons.drawItem(var1, ICON_SIZE, left + 12, Math.round(y + 6.0F), 14);
+      this.text(var1, "Menu Size", "geist-semibold.ttf", left + 32, y + 16.0F, 8.4F, -723723);
+      this.text(var1, fit("How big the Herium menu is.", "geist-medium.ttf", width - 44, 6.2F), "geist-medium.ttf", left + 32, y + 28.0F, 6.2F, -10724252);
       int stepW = 26;
       int stepH = 22;
       int sizeY = Math.round(y + 38.0F);
@@ -1182,19 +1183,6 @@ public final class HeriumPanelScreen extends Screen {
 
       y += sizeCardH + 10.0F;
 
-      // Every client setting directly in this tab
-      if (clientSettings != null) {
-         int rowsH = clientSettings.settings().size() * 28 + 24;
-         int csCardH = 48 + rowsH + 6;
-         this.settingsCard(var1, left, width, y, csCardH);
-         this.text(var1, "Client Settings", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
-         this.text(var1, "Every client option, right inside this menu.", "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
-         var1.fill(left + 12, Math.round(y + 36.0F), right - 12, Math.round(y + 37.0F), this.c(385875967));
-         this.pane.render(var1, left + 14, Math.round(y + 42.0F), width - 28, rowsH, var2, var3, this.alpha * this.localAlpha, this.delta);
-         y += csCardH + 8.0F;
-      } else {
-         y += 8.0F;
-      }
       var1.disableScissor();
       this.localAlpha = prevAlpha;
       this.settingsContent = y - areaTop + this.settingsScroll;
