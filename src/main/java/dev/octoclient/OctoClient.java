@@ -78,7 +78,7 @@ import org.polyfrost.oneconfig.api.ui.v1.page.OneConfigPages;
 public class OctoClient implements ClientModInitializer {
    public static final String MOD_ID = "octoclient";
    public static final Category KEYS = Category.register(Identifier.fromNamespaceAndPath("octoclient", "main"));
-   public static final String VERSION = "1.0.21";
+   public static final String VERSION = "1.0.22";
    private KeyMapping cosmeticsKey;
    private KeyMapping hudEditorKey;
    private KeyMapping freeLookResetKey;
@@ -230,7 +230,7 @@ public class OctoClient implements ClientModInitializer {
       PerfCommands.register();
       ModuleManager.get().byName("Chat Suffix", ChatSuffix.class).ifPresent(ChatSuffix::init);
       ModuleManager.get().byName("Auto GG", AutoGG.class).ifPresent(AutoGG::init);
-      System.out.println("[OctoClient] v1.0.21 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
+      System.out.println("[OctoClient] v1.0.22 initialized (RShift menu keybind + arrow sequence Up-Down-Right-Left; Meteor loads on menu open)");
       if (DEV_CLICK != null) {
          System.out.println("[OctoClient] dev click configured: " + DEV_CLICK);
       }

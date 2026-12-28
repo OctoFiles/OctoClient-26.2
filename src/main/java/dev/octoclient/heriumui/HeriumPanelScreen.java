@@ -567,7 +567,7 @@ public final class HeriumPanelScreen extends Screen {
          }
 
          float var11 = this.wx + 8;
-         float var12 = 110.0F;
+         float var12 = 112.0F;
          float var13 = 18.0F;
          boolean var14 = var2 >= var11 && var2 < var11 + var12 && var3 >= var6 && var3 < var6 + var13;
          boolean var15 = var10 == category && this.search.isEmpty();
@@ -591,8 +591,8 @@ public final class HeriumPanelScreen extends Screen {
          int var23 = MenuKit.lerp(-6184534, -723723, Math.max(var17, var16 * 0.7F));
          HeriumItemIcons.draw(var1, var10, Math.round(var11 + 6.0F), Math.round(var6 + 1.0F), 16);
          String var24 = var10 == null ? "AC Off" : var10.title;
-         float catNameW = Math.max(20.0F, var12 - 25.5F - 30.0F);
-         this.text(var1, fit(var24, "geist-semibold.ttf", catNameW, 10.5F), "geist-semibold.ttf", var11 + 25.5F, var6 + 13.0F, 10.5F, var23);
+         float catNameW = Math.max(20.0F, var12 - 24.5F - 26.0F);
+         this.text(var1, fit(var24, "geist-semibold.ttf", catNameW, 10.5F), "geist-semibold.ttf", var11 + 24.5F, var6 + 13.0F, 10.5F, var23);
          if (var10 == HCategory.SECRET && !SecretTabUnlock.isUnlocked()) {
             this.lock(var1, var11 + var12 - 11.0F, var6 + var13 / 2.0F - 1.5F, 6.5F, -7434602);
          } else {
