@@ -97,6 +97,16 @@ public final class HeriumPanelScreen extends Screen {
    private int vw;
    private int vh;
    private boolean resizing;
+   private int draggingColor;
+   private int pickRgb = -1;
+   private float pickHue = 0.75F;
+   private float pickBri = 1.0F;
+   private int hueX;
+   private int hueY;
+   private int hueW;
+   private int briX;
+   private int briY;
+   private int briW;
    private double resizeX;
    private double resizeY;
    private int resizeW;
@@ -1059,31 +1069,87 @@ public final class HeriumPanelScreen extends Screen {
 
       // Menu accent color
       int[] palette = new int[]{0xFF8B5CF6, 0xFF3B82F6, 0xFF22C55E, 0xFFEC4899, 0xFFEF4444, 0xFFF59E0B, 0xFF06B6D4, 0xFFE2E8F0};
-      int colorCardH = 74;
+      int colorCardH = 120;
       this.settingsCard(var1, left, width, y, colorCardH);
       this.text(var1, "Menu Color", "geist-semibold.ttf", left + 12, y + 16.0F, 8.4F, -723723);
-      String hex = String.format("#%06X", ClientSettings.accentRgb() & 0xFFFFFF);
+      int curRgb = ClientSettings.accentRgb() & 0xFFFFFF;
+      if (this.draggingColor == 0 && this.pickRgb != curRgb) {
+         this.syncPick(curRgb);
+      }
+      String hex = String.format("#%06X", curRgb);
       this.text(var1, "Accent color of the Herium menu  ·  " + hex, "geist-medium.ttf", left + 12, y + 28.0F, 6.2F, -10724252);
-      int sw = 20;
-      int swGap = 8;
+      int sw = Math.max(14, Math.min(24, (width - 24 - 42) / 8));
+      int swGap = 6;
       int swX = left + 12;
-      int swY = Math.round(y + 40.0F);
+      int swY = Math.round(y + 38.0F);
+      boolean inColor = var3 >= areaTop && var3 < areaBottom;
       for (int i = 0; i < palette.length; i++) {
          int color = palette[i];
          int sx = swX + i * (sw + swGap);
-         boolean selected = (ClientSettings.accentRgb() & 0xFFFFFF) == (color & 0xFFFFFF);
-         boolean inside = var3 >= areaTop && var3 < areaBottom;
-         boolean hover = inside && var2 >= sx && var2 < sx + sw && var3 >= swY && var3 < swY + sw;
+         boolean selected = curRgb == (color & 0xFFFFFF);
+         boolean hover = inColor && var2 >= sx && var2 < sx + sw && var3 >= swY && var3 < swY + sw;
          float hv = this.anim("colorHover", color, hover, 12.0F);
          float sel = this.anim("colorSel", color, selected, 12.0F);
          if (hv > 0.01F) {
-            Smooth.glow(var1, sx + sw / 2, swY + sw / 2, Math.round(sw * (0.8F + 0.25F * hv)), this.c(MenuKit.withAlpha(color, Math.round(70.0F * hv))));
+            Smooth.glow(var1, sx + sw / 2, swY + sw / 2, Math.round(sw * (0.9F + 0.35F * hv)), this.c(MenuKit.withAlpha(color, Math.round(80.0F * hv))));
          }
 
          Smooth.rect(var1, sx, swY, sw, sw, 6, this.c(color));
-         Smooth.outline(var1, sx - 1, swY - 1, sw + 2, sw + 2, 7, this.c(MenuKit.lerp(0x33FFFFFF, -1, sel)));
+         if (sel > 0.01F) {
+            Smooth.outline(var1, sx - 3, swY - 3, sw + 6, sw + 6, 9, this.c(0xFF0A0B10));
+         }
+         Smooth.outline(var1, sx - 2, swY - 2, sw + 4, sw + 4, 8, this.c(MenuKit.lerp(0x33FFFFFF, -1, sel)));
+         if (sel > 0.05F) {
+            float cx = sx + sw * 0.5F;
+            float cy = swY + sw * 0.5F;
+            float chk = sw * 0.26F;
+            float lum = (float)(((color >> 16) & 0xFF) * 3 + ((color >> 8) & 0xFF) * 6 + (color & 0xFF)) / 2550.0F;
+            int cc = lum > 0.6F ? 0xFF14151A : -1;
+            Smooth.polyline(
+               var1,
+               new float[]{cx - chk, cx - chk * 0.15F, cx + chk},
+               new float[]{cy, cy + chk * 0.75F, cy - chk * 0.65F},
+               new float[]{1.6F, 1.6F, 1.6F},
+               new int[]{this.c(MenuKit.withAlpha(cc, Math.round(255.0F * Math.min(1.0F, sel)))), this.c(MenuKit.withAlpha(cc, Math.round(255.0F * Math.min(1.0F, sel)))), this.c(MenuKit.withAlpha(cc, Math.round(255.0F * Math.min(1.0F, sel))))},
+               3
+            );
+         }
          this.settingsHit("accentOpt", sx, swY, sw, sw, color);
       }
+
+      // Hue bar
+      int barX = left + 12;
+      int barW = width - 24;
+      int barH = 10;
+      this.hueX = barX;
+      this.hueY = Math.round(y + 74.0F);
+      this.hueW = barW;
+      int segs = 48;
+      for (int i = 0; i < segs; i++) {
+         int x0 = barX + (int)Math.round((double)i * barW / segs);
+         int x1 = barX + (int)Math.round((double)(i + 1) * barW / segs);
+         Smooth.rect(var1, x0, this.hueY, Math.max(1, x1 - x0), barH, 0, this.c(hsvToRgb((float)i / segs, 1.0F, 1.0F)));
+      }
+      Smooth.outline(var1, barX - 1, this.hueY - 1, barW + 2, barH + 2, 3, this.c(0x33FFFFFF));
+      int hueKnob = barX + Math.round(this.pickHue * (barW - 1));
+      Smooth.circle(var1, hueKnob, this.hueY + barH / 2, 6, this.c(0xD9000000));
+      Smooth.circle(var1, hueKnob, this.hueY + barH / 2, 4, this.c(-1));
+      this.settingsHit("colorHue", barX, this.hueY - 4, barW, barH + 8, null);
+
+      // Brightness bar
+      this.briX = barX;
+      this.briY = Math.round(y + 94.0F);
+      this.briW = barW;
+      for (int i = 0; i < segs; i++) {
+         int x0 = barX + (int)Math.round((double)i * barW / segs);
+         int x1 = barX + (int)Math.round((double)(i + 1) * barW / segs);
+         Smooth.rect(var1, x0, this.briY, Math.max(1, x1 - x0), barH, 0, this.c(hsvToRgb(this.pickHue, 1.0F, 0.06F + 0.94F * ((float)i / (segs - 1)))));
+      }
+      Smooth.outline(var1, barX - 1, this.briY - 1, barW + 2, barH + 2, 3, this.c(0x33FFFFFF));
+      int briKnob = barX + Math.round(this.pickBri * (barW - 1));
+      Smooth.circle(var1, briKnob, this.briY + barH / 2, 6, this.c(0xD9000000));
+      Smooth.circle(var1, briKnob, this.briY + barH / 2, 4, this.c(-1));
+      this.settingsHit("colorBri", barX, this.briY - 4, barW, barH + 8, null);
 
       y += colorCardH + 10.0F;
 
@@ -1284,6 +1350,14 @@ public final class HeriumPanelScreen extends Screen {
             this.pane.commit();
             this.openClientSettings();
             break;
+         case "colorHue":
+            this.draggingColor = 1;
+            this.applyColorDrag(var4, var6, false);
+            break;
+         case "colorBri":
+            this.draggingColor = 2;
+            this.applyColorDrag(var4, var6, false);
+            break;
          case "accentOpt":
             int pickedColor = (Integer)var10.target();
             dev.octoclient.module.setting.ColorSetting accentTheme = ClientSettings.accentThemeSetting();
@@ -1364,6 +1438,70 @@ public final class HeriumPanelScreen extends Screen {
       }
    }
 
+   private void syncPick(int rgb) {
+      float r = (float)((rgb >> 16) & 0xFF) / 255.0F;
+      float g = (float)((rgb >> 8) & 0xFF) / 255.0F;
+      float b = (float)(rgb & 0xFF) / 255.0F;
+      float max = Math.max(r, Math.max(g, b));
+      float min = Math.min(r, Math.min(g, b));
+      float d = max - min;
+      float h = this.pickHue;
+      if (d > 1.0E-5F) {
+         if (max == r) {
+            h = ((g - b) / d + 6.0F) % 6.0F;
+         } else if (max == g) {
+            h = (b - r) / d + 2.0F;
+         } else {
+            h = (r - g) / d + 4.0F;
+         }
+         h /= 6.0F;
+      }
+      this.pickHue = h;
+      this.pickBri = max;
+      this.pickRgb = rgb;
+   }
+
+   private static int hsvToRgb(float h, float s, float v) {
+      h = ((h % 1.0F) + 1.0F) % 1.0F;
+      float hf = h * 6.0F;
+      int i = (int)hf % 6;
+      float f = hf - (float)(int)hf;
+      float p = v * (1.0F - s);
+      float q = v * (1.0F - f * s);
+      float t = v * (1.0F - (1.0F - f) * s);
+      float r;
+      float g;
+      float b;
+      switch (i) {
+         case 0: r = v; g = t; b = p; break;
+         case 1: r = q; g = v; b = p; break;
+         case 2: r = p; g = v; b = t; break;
+         case 3: r = p; g = q; b = v; break;
+         case 4: r = t; g = p; b = v; break;
+         default: r = v; g = p; b = q;
+      }
+      return 0xFF000000 | Math.round(r * 255.0F) << 16 | Math.round(g * 255.0F) << 8 | Math.round(b * 255.0F);
+   }
+
+   private void applyColorDrag(double mx, double my, boolean save) {
+      if (this.draggingColor == 1) {
+         this.pickHue = Math.max(0.0F, Math.min(1.0F, (float)((mx - this.hueX) / Math.max(1, this.hueW - 1))));
+      } else if (this.draggingColor == 2) {
+         this.pickBri = Math.max(0.06F, Math.min(1.0F, (float)((mx - this.briX) / Math.max(1, this.briW - 1))));
+      } else {
+         return;
+      }
+      int rgb = hsvToRgb(this.pickHue, 1.0F, this.pickBri) & 0xFFFFFF;
+      this.pickRgb = rgb;
+      dev.octoclient.module.setting.ColorSetting accentTheme = ClientSettings.accentThemeSetting();
+      if (accentTheme != null) {
+         accentTheme.setRgba((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 255);
+      }
+      if (save) {
+         ConfigManager.save();
+      }
+   }
+
    private boolean draggingDrawerHit(double var1, double var3) {
       return tab == HeriumPanelScreen.Tab.MODULES
          && category != HCategory.COSMETICS
@@ -1377,6 +1515,11 @@ public final class HeriumPanelScreen extends Screen {
    }
 
    public boolean mouseDragged(MouseButtonEvent var1, double var2, double var4) {
+      if (this.draggingColor != 0) {
+         this.applyColorDrag(var1.x() / this.z, var1.y() / this.z, false);
+         return true;
+      }
+
       if (this.draggingDrawer) {
          double var6 = var1.x() / this.z - this.dragGrabX;
          double var8 = var1.y() / this.z - this.dragGrabY;
@@ -1403,6 +1546,12 @@ public final class HeriumPanelScreen extends Screen {
    }
 
    public boolean mouseReleased(MouseButtonEvent var1) {
+      if (this.draggingColor != 0) {
+         this.draggingColor = 0;
+         ConfigManager.save();
+         return true;
+      }
+
       if (this.draggingDrawer) {
          this.draggingDrawer = false;
          return true;
