@@ -29,7 +29,7 @@ public final class RShiftSetupScreen extends Screen {
    private static final String[] STYLES = new String[]{"Herium", "Corz", "OctoClient", "Purxiy", "Purxiy Screen"};
    private static final String[] KEYS = new String[]{"herium", "corz", "octoclient", "purxiy", "purxiy_screen"};
    private static final int[] SHOT_W = new int[]{1280, 1280, 1280, 1280, 1280};
-   private static final int[] SHOT_H = new int[]{660, 660, 660, 660, 660};
+   private static final int[] SHOT_H = new int[]{720, 660, 660, 660, 660};
    private static final int[] PRESETS = new int[]{
       0x8B5CF6, 0xEC4899, 0xEF4444, 0xF97316, 0xF59E0B, 0x22C55E, 0x14B8A6, 0x38BDF8, 0x3B82F6, 0x6366F1, 0xFFFFFF, 0xE2E8F0
    };
@@ -418,9 +418,8 @@ public final class RShiftSetupScreen extends Screen {
    }
 
    private void drawPreview(GuiGraphics var1, int x, int y, int w, int h, int accent) {
-      Smooth.rect(var1, x, y, w, h, 12, this.c(0xCC0B0C11));
-      Smooth.outline(var1, x, y, w, h, 12, this.c(0x2AFFFFFF));
-      Smooth.glow(var1, x + w / 2, y + h / 2, Math.max(w, h) / 2 + 4, this.c(MenuKit.withAlpha(accent, 22)));
+      Smooth.rect(var1, x, y, w, h, 12, this.c(0xFF44444A));
+      Smooth.outline(var1, x, y, w, h, 12, this.c(0x33FFFFFF));
       int idx = styleIndex(this.selected);
       int sw = SHOT_W[idx];
       int sh = SHOT_H[idx];
