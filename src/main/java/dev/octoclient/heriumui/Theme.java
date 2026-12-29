@@ -22,6 +22,15 @@ final class Theme {
       return accent();
    }
 
+   /** Colour of the OctoClient logo inside the Right Shift menus. */
+   static int logo() {
+      try {
+         return 0xFF000000 | ClientSettings.logoColorArgb() & 0xFFFFFF;
+      } catch (Throwable ignored) {
+         return 0xFFFFFFFF;
+      }
+   }
+
    static boolean liquidGlass() {
       return false;
    }

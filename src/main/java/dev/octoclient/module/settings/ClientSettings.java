@@ -145,6 +145,9 @@ public class ClientSettings extends Module {
    private final ColorSetting menuButtonAccent = new ColorSetting(
       "RShift Button Color", "Fill color of the toggle switches and active chips in the RightShift menu", -1643019
    );
+   private final ColorSetting logoColor = new ColorSetting(
+      "Logo Color", "Color of the OctoClient logo inside the Right Shift menu", -1
+   );
    private final ColorSetting mainMenuBackgroundColor = new ColorSetting(
       "Menu Background Color", "Solid color behind the main menu when no picture is set", -15987187
    );
@@ -273,6 +276,7 @@ public class ClientSettings extends Module {
       this.addSetting(this.menuBackgroundColor);
       this.addSetting(this.buttonColor);
       this.addSetting(this.menuButtonAccent);
+      this.addSetting(this.logoColor);
       this.addSetting(this.mainMenuBackgroundColor);
       this.addSetting(this.menuTextColor);
       this.addSetting(this.menuTitle);
@@ -362,6 +366,28 @@ public class ClientSettings extends Module {
 
    public static boolean isCorzMenuStyle(String style) {
       return RSHIFT_CORZ.equals(style);
+   }
+
+   public static int logoColorArgb() {
+      return instance == null ? -1 : instance.logoColor.getValue();
+   }
+
+   public static void setAccentRgb(int rgb) {
+      if (instance != null) {
+         instance.accent.setRgba(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF, 255);
+      }
+   }
+
+   public static void setMenuButtonAccentRgb(int rgb) {
+      if (instance != null) {
+         instance.menuButtonAccent.setRgba(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF, 255);
+      }
+   }
+
+   public static void setLogoColorRgb(int rgb) {
+      if (instance != null) {
+         instance.logoColor.setRgba(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF, 255);
+      }
    }
 
    public static void setRshiftMenuStyle(String style) {

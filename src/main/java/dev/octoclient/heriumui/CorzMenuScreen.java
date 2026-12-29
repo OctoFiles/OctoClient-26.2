@@ -444,7 +444,7 @@ public final class CorzMenuScreen extends Screen {
       Smooth.outline(context, sx, sy, SIDE_W, SIDE_H, 7, this.c(0x16FFFFFF));
 
       // header: logo, name, version
-      OCTO.draw(context, sx + 12.0F, sy + 9.0F, 20.0F, this.c(-1));
+      OCTO.draw(context, sx + 12.0F, sy + 9.0F, 20.0F, this.c(Theme.logo()));
       this.text(context, "OctoClient", "geist-semibold.ttf", sx + 38.0F, sy + 19.5F, 8.4F, TEXT);
       this.text(context, "v26.2", "geist-medium.ttf", sx + 38.5F, sy + 28.5F, 5.6F, MUTED);
       context.fill(sx + 1, sy + 37, sx + SIDE_W - 1, sy + 38, this.c(0x1AFFFFFF));

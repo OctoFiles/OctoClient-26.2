@@ -481,7 +481,7 @@ public final class HeriumPanelScreen extends Screen {
 
    private void drawTop(GuiGraphics var1, int var2, int var3) {
       float logoSize = 18.0F;
-      OCTO.draw(var1, this.wx + 10, this.wy + 6, logoSize, this.c(-1));
+      OCTO.draw(var1, this.wx + 10, this.wy + 6, logoSize, this.c(Theme.logo()));
       String brand = "OctoClient";
       this.text(var1, brand, "geist-semibold.ttf", this.wx + 32.0F, this.wy + 18.4F, 9.5F, -1);
       float var5 = this.wx + 32.0F + width(brand, "geist-semibold.ttf", 9.5F) + 10.0F;

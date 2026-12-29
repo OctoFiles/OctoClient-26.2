@@ -108,6 +108,7 @@ jar uf "$OUTPUT_JAR" -C "$ROOT" fabric.mod.json
   assets/octoclient/shaders/core/color_saturation_post.vsh \
   assets/octoclient/shaders/core/color_saturation_post.fsh \
   assets/octoclient/mobile \
+  assets/octoclient/textures/setup \
   assets/octoclient/cosmetics/animated-capes.txt \
   assets/octoclient/cosmetics/animated-catalog.txt \
   assets/octoclient/textures/cosmetic/catalog_anim)

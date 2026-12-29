@@ -2,7 +2,9 @@ package dev.octoclient.menu;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.octoclient.module.settings.ClientSettings;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -107,6 +109,7 @@ public final class PurxiyBridge {
          }
       }
 
+      ensureCorzOption();
       if (!keyTaken) {
          try {
             Object key = Class.forName(PURXIY).getMethod("menuKey").invoke(null);
@@ -125,7 +128,105 @@ public final class PurxiyBridge {
       }
    }
 
+   /** Lets the bundled Purxiy menu accept the Corz style so it does not overwrite it back. */
+   private static void ensureCorzOption() {
+      try {
+         Object module = Class.forName("dev.purxiy.module.ModuleManager").getField("RSHIFT_MENU").get(null);
+         Object menu = module.getClass().getField("menu").get(module);
+         Field modesField = menu.getClass().getDeclaredField("modes");
+         modesField.setAccessible(true);
+         Object current = modesField.get(menu);
+         if (current instanceof List<?> list && !list.contains("Corz")) {
+            List<String> copy = new java.util.ArrayList<>();
+
+            for (Object item : list) {
+               copy.add(String.valueOf(item));
+            }
+
+            copy.add("Corz");
+            modesField.set(menu, List.copyOf(copy));
+            System.out.println("[OctoClient] Purxiy menu options extended with Corz");
+         }
+      } catch (Throwable ignored) {
+      }
+   }
+
+   /** Writes the selected RightShift menu style into the bundled Purxiy menu setting. */
+   public static void syncMenuStyle(String style) {
+      if (!resolve() || style == null) {
+         return;
+      }
+
+      try {
+         ensureCorzOption();
+         Object module = Class.forName("dev.purxiy.module.ModuleManager").getField("RSHIFT_MENU").get(null);
+         Object menu = module.getClass().getField("menu").get(module);
+         if (!style.equals(menu.getClass().getMethod("get").invoke(menu))) {
+            setValue(menu, style);
+            Class.forName("dev.purxiy.config.ConfigManager").getMethod("save").invoke(null);
+         }
+      } catch (Throwable failure) {
+         System.out.println("[OctoClient] Could not sync the Purxiy menu style: " + failure);
+      }
+   }
+
+   /** Pushes the menu accent colour into the bundled Purxiy Interface settings. */
+   public static void applyAccent(int accentRgb) {
+      if (!resolve()) {
+         return;
+      }
+
+      try {
+         Object module = Class.forName("dev.purxiy.module.ModuleManager").getField("INTERFACE").get(null);
+         Object accent = module.getClass().getField("accent").get(module);
+         setValue(accent, Integer.valueOf(accentRgb | 0xFF000000));
+      } catch (Throwable failure) {
+         System.out.println("[OctoClient] Could not apply the Purxiy menu accent: " + failure);
+      }
+   }
+
+   /** Writes the Purxiy settings to purxiy.json after the setup changed colours. */
+   public static void saveConfig() {
+      if (!resolve()) {
+         return;
+      }
+
+      try {
+         Class.forName("dev.purxiy.config.ConfigManager").getMethod("save").invoke(null);
+      } catch (Throwable failure) {
+         System.out.println("[OctoClient] Could not save the Purxiy settings: " + failure);
+      }
+   }
+
+   /** Pushes a custom logo colour into the bundled Purxiy Interface settings. */
+   public static void applyLogo(int logoRgb) {
+      if (!resolve()) {
+         return;
+      }
+
+      try {
+         Object module = Class.forName("dev.purxiy.module.ModuleManager").getField("INTERFACE").get(null);
+         Class<?> type = module.getClass();
+         Object logo = type.getField("logo").get(module);
+         Object logoColor = type.getField("logoColor").get(module);
+         setValue(logo, "Custom");
+         setValue(logoColor, Integer.valueOf(logoRgb | 0xFF000000));
+      } catch (Throwable failure) {
+         System.out.println("[OctoClient] Could not apply the Purxiy logo colour: " + failure);
+      }
+   }
+
+   private static void setValue(Object setting, Object value) throws Exception {
+      for (Method candidate : setting.getClass().getMethods()) {
+         if (candidate.getName().equals("set") && candidate.getParameterCount() == 1) {
+            candidate.invoke(setting, value);
+            return;
+         }
+      }
+   }
+
    /** Opens or closes the real Purxiy menu. Returns false when Purxiy is not available. */
+   // (setup colours are pushed with applyAccent / applyLogo above)
    public static boolean openOrClose(Minecraft client) {
       return openOrClose(client, false);
    }
