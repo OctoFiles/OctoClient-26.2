@@ -258,8 +258,10 @@ public final class RShiftSetupScreen extends Screen {
       int boxBottom = footerY - 26;
 
       // Header
-      String eyebrow = "OCTOCLIENT SETUP";
-      CrispText.draw(var1, eyebrow, SEMI, xL + 2.0F, 22.0F, 6.2F, 1.4F, this.c(MenuKit.withAlpha(accent, 255)));
+      String eyebrow = "OCTOCLIENT";
+      CrispText.draw(var1, eyebrow, SEMI, xL + 2.0F, 21.0F, 8.2F, 0.8F, this.c(TEXT));
+      float eyebrowW = CrispText.width(eyebrow, SEMI, 8.2F, 0.8F);
+      CrispText.draw(var1, "SETUP", SEMI, xL + 2.0F + eyebrowW + 9.0F, 21.0F, 8.2F, 0.8F, this.c(MenuKit.withAlpha(accent, 255)));
       String stepLabel = "STEP " + (this.step + 1) + " / 2";
       float sw = CrispText.width(stepLabel, SEMI, 6.2F, 1.2F);
       CrispText.draw(var1, stepLabel, SEMI, this.vw - margin - 28.0F - sw, 22.0F, 6.2F, 1.2F, this.c(DIM));
